@@ -183,9 +183,9 @@ fn messages_follow_the_language() {
     );
     assert_eq!(
         localize(
-            "Automatic updates are unavailable for this Vexil installation. Update it through your package manager or cap.so/download."
+            "Automatic updates are unavailable for this Vexil installation. Update it through your package manager or github.com/tulsie-narine/vexil/releases."
         ),
-        "Für diese Vexil-Installation sind keine automatischen Updates verfügbar. Aktualisieren Sie sie über Ihren Paketmanager oder cap.so/download."
+        "Für diese Vexil-Installation sind keine automatischen Updates verfügbar. Aktualisieren Sie sie über Ihren Paketmanager oder github.com/tulsie-narine/vexil/releases."
     );
     // Instant startup appends how its cleanup ended; that detail stays.
     assert_eq!(

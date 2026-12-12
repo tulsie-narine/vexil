@@ -66,11 +66,8 @@ zoom = "缩放"
 [menu.help]
 title = "帮助"
 documentation = "文档"
-faq = "常见问题"
-self_hosting = "自托管"
-help_center = "帮助中心"
-system_status = "系统状态"
-discord = "加入 Discord 社区"
+check_updates = "检查更新"
+report_issue = "报告问题"
 
 [settings.quality.instant]
 res_1080p = "文字清晰，上传体积适中。"
@@ -1575,6 +1572,8 @@ prompt = "为你的录制添加电影感 3D 镜头"
 [editor.window.clip_menu]
 delete = "删除片段"
 delete_only_clip = "无法删除唯一的片段"
+detach_audio = "分离音频"
+detached_system_audio = "{name} · 系统音频"
 hide_cursor = "隐藏光标"
 hide_cursor_description = "播放此片段时淡出"
 keep_pitch = "保持音调"
@@ -1634,6 +1633,7 @@ delete_recording = "删除录制"
 export = "导出"
 open_bundle = "打开录制包"
 presets = "预设"
+update_available = "有可用更新"
 
 [editor.window.image]
 changed = "选择替换图片时此图片已更改。请选中它后重试。"
@@ -1872,10 +1872,10 @@ area_display_mismatch = "请在屏幕共享对话框中选择录制区域所在�
 no_system_audio_source = "Vexil 找不到可用于录制系统音频的声音输出。请关闭系统音频，或检查声音设置，然后重试。"
 pactl_missing = "在 Linux 上录制系统音频需要 `pactl` 来查找监听源，但在 PATH 中找不到它。请用 `apt install pulseaudio-utils`、`dnf install pulseaudio-utils` 或 `pacman -S libpulse` 安装后重试。可用的输入设备：{devices}。"
 system_audio_unreachable = "Linux 系统音频无法连接到输出监听源"
-update_arch = "请通过 Arch 软件包管理器更新 Vexil，或从 cap.so/download 安装最新的 Arch 软件包。"
+update_arch = "请通过 Arch 软件包管理器更新 Vexil，或从 github.com/tulsie-narine/vexil/releases 安装最新的 Arch 软件包。"
 update_extracted_appimage = "请启动原始的 Vexil AppImage 以使用自动更新。解压后的 AppImage 无法自行更新。"
-update_rpm = "请通过 RPM 软件包管理器更新 Vexil，或从 cap.so/download 安装最新的 RPM。"
-update_unknown_install = "此 Vexil 安装无法自动更新。请通过软件包管理器或 cap.so/download 更新。"
+update_rpm = "请通过 RPM 软件包管理器更新 Vexil，或从 github.com/tulsie-narine/vexil/releases 安装最新的 RPM。"
+update_unknown_install = "此 Vexil 安装无法自动更新。请通过软件包管理器或 github.com/tulsie-narine/vexil/releases 更新。"
 
 [screenshot_output.preset]
 gradient = "渐变 {number}"

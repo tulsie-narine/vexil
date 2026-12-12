@@ -81,6 +81,7 @@ use crate::{
 
 mod blank_start;
 mod clip_reorder;
+mod detach_audio;
 mod enhance;
 mod magic_wand;
 mod frame;
@@ -12205,6 +12206,7 @@ impl EditorWindow {
         let voice_eq_summary = crate::editor_voice_eq::voice_eq_summary(segment);
         let has_microphone = self.summary().is_some_and(|summary| summary.has_microphone);
         let normal_speed = (timescale - 1.0).abs() < f64::EPSILON;
+        let can_detach_audio = normal_speed && !self.clip_detachable_audio(index).is_empty();
         let title = match self.timeline.clips.get(index).map(|clip| &clip.detail) {
             Some(timeline::SegmentDetail::Clip { name, .. }) => name.clone(),
             _ => SharedString::from(crate::editor_clips::display_name(&timeline.segments, index)),
@@ -12405,6 +12407,22 @@ impl EditorWindow {
                                 ))
                             }))
                             .into_any_element()
+                    })
+                    .when(can_detach_audio, |section| {
+                        section.child(
+                            clip_menu_row(
+                                &theme,
+                                "clip-menu-detach-audio",
+                                "icons/audio-lines.svg",
+                                tr::editor::window::clip_menu::detach_audio(),
+                                ClipMenuTrailing::None,
+                                true,
+                                false,
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.detach_clip_audio(index, window, cx);
+                            })),
+                        )
                     })
                     .when(has_microphone, |section| {
                         section.child(
@@ -13651,6 +13669,16 @@ impl EditorWindow {
                     .gap(px(2.))
                     .flex_none()
                     .when(cfg!(target_os = "windows"), |group| group.occlude())
+                    .when_some(crate::updates::available(cx), |group, _| {
+                        group.child(
+                            ui::EditorButton::plain(&theme, "update-available")
+                                .left_icon("icons/download.svg")
+                                .label(tr::editor::window::header::update_available())
+                                .on_click(cx.listener(|_, _, _window, cx| {
+                                    crate::updates::open_release(cx);
+                                })),
+                        )
+                    })
                     .child(
                         ui::EditorButton::plain(&theme, "open-recording-bundle")
                             .left_icon("icons/folder.svg")

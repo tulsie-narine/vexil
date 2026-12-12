@@ -75,6 +75,7 @@ mod parakeet_split;
 mod transcription;
 mod ui;
 mod unused_media;
+mod updates;
 #[cfg(target_os = "linux")]
 mod wayland_clipboard;
 #[cfg(target_os = "linux")]
@@ -321,6 +322,7 @@ fn main() {
         platform::follow_system_reduce_motion(cx);
 
         RecordingSession::init(cx);
+        crate::updates::start(cx);
         startup::finished();
 
         cx.on_app_quit(|_| async {

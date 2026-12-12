@@ -5,6 +5,9 @@ pub const IDENTIFIER: &str = "com.vexil.app";
 pub const LEGACY_IDENTIFIER: &str = "so.cap.desktop";
 pub const PROJECT_EXTENSION: &str = "vexil";
 pub const PROJECT_EXTENSIONS: [&str; 2] = [PROJECT_EXTENSION, "cap"];
+pub const REPOSITORY_URL: &str = "https://github.com/tulsie-narine/vexil";
+pub const RELEASES_URL: &str = "https://github.com/tulsie-narine/vexil/releases";
+pub const ISSUES_URL: &str = "https://github.com/tulsie-narine/vexil/issues";
 
 const ENV_PREFIX: &str = "VEXIL_";
 const LEGACY_ENV_PREFIX: &str = "CAP_GPUI_";

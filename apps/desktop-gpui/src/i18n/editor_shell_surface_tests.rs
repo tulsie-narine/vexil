@@ -37,6 +37,7 @@ const FORMATTED: &[&str] = &[
     "editor.transcript.skipped_transition",
     "editor.transcript.words",
     "editor.window.clip_menu.transition_seconds",
+    "editor.window.clip_menu.detached_system_audio",
     "editor.markers.default_name",
     "editor.markers.hidden",
     "editor.markers.stack",
@@ -1215,6 +1216,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             "Silence this clip's audio",
         ),
         (tr::editor::window::clip_menu::rename(), "Rename clip"),
+        (tr::editor::window::clip_menu::detach_audio(), "Detach audio"),
         (tr::editor::window::clip_menu::split(), "Split at playhead"),
         (
             tr::editor::window::clip_menu::split_hint(),
@@ -1848,6 +1850,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             "Finish your current edit, then try Magic wand again",
         ),
         (tr::editor::window::header::save_as(), "Save as…"),
+        (tr::editor::window::header::update_available(), "Update available"),
         (
             tr::editor::window::save::exists(),
             "A project with that name already exists there",
@@ -1945,6 +1948,10 @@ fn editor_shell_messages_format_like_the_code_they_replaced() {
     let path = std::path::Path::new("/tmp/Demo.cap");
     let message = "Source Vexil project is still recording".to_string();
 
+    assert_eq!(
+        tr::editor::window::clip_menu::detached_system_audio("Intro"),
+        "Intro · System audio"
+    );
     for seconds in [0.25, 0.5, 1.0] {
         assert_eq!(
             tr::editor::window::clip_menu::transition_seconds(seconds),

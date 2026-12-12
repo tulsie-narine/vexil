@@ -45,11 +45,8 @@ actions!(
         NewBlankProject,
         ImportMedia,
         HelpDocs,
-        HelpFaq,
-        HelpSelfHosting,
-        HelpCenter,
-        HelpStatus,
-        HelpDiscord,
+        HelpCheckUpdates,
+        HelpReportIssue,
         /// ⌘W, in both the File and Window menus.
         CloseWindow,
         /// ⌘M.
@@ -154,12 +151,9 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &ImportMedia, cx: &mut App| {
         crate::import::pick_and_import_media(cx);
     });
-    cx.on_action(|_: &HelpDocs, cx: &mut App| cx.open_url("https://cap.so/docs"));
-    cx.on_action(|_: &HelpFaq, cx: &mut App| cx.open_url("https://cap.so/faq"));
-    cx.on_action(|_: &HelpSelfHosting, cx: &mut App| cx.open_url("https://cap.so/self-hosting"));
-    cx.on_action(|_: &HelpCenter, cx: &mut App| cx.open_url("https://help.cap.so/"));
-    cx.on_action(|_: &HelpStatus, cx: &mut App| cx.open_url("https://cap.openstatus.dev/"));
-    cx.on_action(|_: &HelpDiscord, cx: &mut App| cx.open_url("https://cap.link/discord"));
+    cx.on_action(|_: &HelpDocs, cx: &mut App| cx.open_url(crate::branding::REPOSITORY_URL));
+    cx.on_action(|_: &HelpCheckUpdates, cx: &mut App| cx.open_url(crate::branding::RELEASES_URL));
+    cx.on_action(|_: &HelpReportIssue, cx: &mut App| cx.open_url(crate::branding::ISSUES_URL));
     cx.on_action(|_: &CloseWindow, cx: &mut App| close_key_window(cx));
     cx.on_action(|_: &Minimize, cx: &mut App| with_key_native(cx, platform::minimize_native));
     cx.on_action(|_: &Zoom, cx: &mut App| with_key_native(cx, platform::zoom_native));
@@ -316,11 +310,8 @@ pub fn build_menus() -> Vec<Menu> {
             disabled: false,
             items: vec![
                 MenuItem::action(tr::menu::help::documentation(), HelpDocs),
-                MenuItem::action(tr::menu::help::faq(), HelpFaq),
-                MenuItem::action(tr::menu::help::self_hosting(), HelpSelfHosting),
-                MenuItem::action(tr::menu::help::help_center(), HelpCenter),
-                MenuItem::action(tr::menu::help::system_status(), HelpStatus),
-                MenuItem::action(tr::menu::help::discord(), HelpDiscord),
+                MenuItem::action(tr::menu::help::check_updates(), HelpCheckUpdates),
+                MenuItem::action(tr::menu::help::report_issue(), HelpReportIssue),
             ],
         },
     ]

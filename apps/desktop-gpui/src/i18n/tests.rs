@@ -78,11 +78,8 @@ fn english_matches_the_literals_it_replaced() {
         ),
         (tr::menu::about::commit(), "Commit".into()),
         (tr::menu::help::documentation(), "Documentation".into()),
-        (tr::menu::help::faq(), "FAQ".into()),
-        (tr::menu::help::self_hosting(), "Self-hosting".into()),
-        (tr::menu::help::help_center(), "Help Center".into()),
-        (tr::menu::help::system_status(), "System Status".into()),
-        (tr::menu::help::discord(), "Join Discord Community".into()),
+        (tr::menu::help::check_updates(), "Check for Updates".into()),
+        (tr::menu::help::report_issue(), "Report an Issue".into()),
     ];
     for (translated, literal) in pairs {
         assert_eq!(*translated, literal.as_str());

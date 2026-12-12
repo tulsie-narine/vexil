@@ -66,11 +66,8 @@ zoom = "ज़ूम करें"
 [menu.help]
 title = "सहायता"
 documentation = "दस्तावेज़ीकरण"
-faq = "सामान्य प्रश्न"
-self_hosting = "सेल्फ़-होस्टिंग"
-help_center = "सहायता केंद्र"
-system_status = "सिस्टम स्थिति"
-discord = "Discord समुदाय से जुड़ें"
+check_updates = "अपडेट जांचें"
+report_issue = "समस्या रिपोर्ट करें"
 
 [settings.quality.instant]
 res_1080p = "व्यावहारिक अपलोड साइज़ पर साफ़ टेक्स्ट।"
@@ -1575,6 +1572,8 @@ prompt = "अपनी रिकॉर्डिंग में सिनेम�
 [editor.window.clip_menu]
 delete = "क्लिप हटाएँ"
 delete_only_clip = "इकलौती क्लिप नहीं हटाई जा सकती"
+detach_audio = "ऑडियो अलग करें"
+detached_system_audio = "{name} · सिस्टम ऑडियो"
 hide_cursor = "कर्सर छिपाएँ"
 hide_cursor_description = "यह क्लिप चलते समय फ़ेड हो जाता है"
 keep_pitch = "पिच बनाए रखें"
@@ -1634,6 +1633,7 @@ delete_recording = "रिकॉर्डिंग हटाएँ"
 export = "एक्सपोर्ट"
 open_bundle = "रिकॉर्डिंग बंडल खोलें"
 presets = "प्रीसेट"
+update_available = "अपडेट उपलब्ध है"
 
 [editor.window.image]
 changed = "बदलने के लिए चुनते समय यह इमेज बदल गई। इसे चुनें और फिर से कोशिश करें।"
@@ -1872,10 +1872,10 @@ area_display_mismatch = "स्क्रीन शेयर करने वा�
 no_system_audio_source = "Vexil को सिस्टम ऑडियो रिकॉर्ड करने के लिए कोई साउंड आउटपुट नहीं मिला। सिस्टम ऑडियो बंद करें, या अपनी साउंड सेटिंग्स जाँचें, फिर दोबारा कोशिश करें।"
 pactl_missing = "Linux पर सिस्टम ऑडियो रिकॉर्ड करने के लिए मॉनिटर सोर्स खोजने को `pactl` चाहिए, लेकिन यह PATH में नहीं मिला। इसे `apt install pulseaudio-utils`, `dnf install pulseaudio-utils` या `pacman -S libpulse` से इंस्टॉल करें, फिर दोबारा कोशिश करें। उपलब्ध इनपुट डिवाइस: {devices}।"
 system_audio_unreachable = "Linux सिस्टम ऑडियो आउटपुट मॉनिटर तक नहीं पहुँच सका"
-update_arch = "Vexil को अपने Arch पैकेज मैनेजर से अपडेट करें, या cap.so/download से नया Arch पैकेज इंस्टॉल करें।"
+update_arch = "Vexil को अपने Arch पैकेज मैनेजर से अपडेट करें, या github.com/tulsie-narine/vexil/releases से नया Arch पैकेज इंस्टॉल करें।"
 update_extracted_appimage = "अपने-आप अपडेट के लिए मूल Vexil AppImage खोलें। एक्सट्रैक्ट किया गया AppImage खुद को अपडेट नहीं कर सकता।"
-update_rpm = "Vexil को अपने RPM पैकेज मैनेजर से अपडेट करें, या cap.so/download से नया RPM इंस्टॉल करें।"
-update_unknown_install = "Vexil के इस इंस्टॉलेशन के लिए अपने-आप अपडेट उपलब्ध नहीं हैं। इसे अपने पैकेज मैनेजर या cap.so/download से अपडेट करें।"
+update_rpm = "Vexil को अपने RPM पैकेज मैनेजर से अपडेट करें, या github.com/tulsie-narine/vexil/releases से नया RPM इंस्टॉल करें।"
+update_unknown_install = "Vexil के इस इंस्टॉलेशन के लिए अपने-आप अपडेट उपलब्ध नहीं हैं। इसे अपने पैकेज मैनेजर या github.com/tulsie-narine/vexil/releases से अपडेट करें।"
 
 [screenshot_output.preset]
 gradient = "ग्रेडिएंट {number}"

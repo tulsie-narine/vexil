@@ -66,11 +66,8 @@ zoom = "Zoomen"
 [menu.help]
 title = "Hilfe"
 documentation = "Dokumentation"
-faq = "FAQ"
-self_hosting = "Selbst hosten"
-help_center = "Hilfe-Center"
-system_status = "Systemstatus"
-discord = "Discord-Community beitreten"
+check_updates = "Nach Updates suchen"
+report_issue = "Problem melden"
 
 [settings.quality.instant]
 res_1080p = "Scharfer Text bei praktischer Upload-Größe."
@@ -1575,6 +1572,8 @@ prompt = "Fügen Sie Ihrer Aufnahme filmische 3D-Einstellungen hinzu"
 [editor.window.clip_menu]
 delete = "Clip löschen"
 delete_only_clip = "Der einzige Clip kann nicht gelöscht werden"
+detach_audio = "Audio abtrennen"
+detached_system_audio = "{name} · Systemaudio"
 hide_cursor = "Cursor ausblenden"
 hide_cursor_description = "Wird ausgeblendet, während dieser Clip läuft"
 keep_pitch = "Tonhöhe beibehalten"
@@ -1634,6 +1633,7 @@ delete_recording = "Aufnahme löschen"
 export = "Exportieren"
 open_bundle = "Aufnahmepaket öffnen"
 presets = "Vorlagen"
+update_available = "Update verfügbar"
 
 [editor.window.image]
 changed = "Dieses Bild hat sich bei der Auswahl eines Ersatzes geändert. Wählen Sie es aus und versuchen Sie es erneut."
@@ -1872,10 +1872,10 @@ area_display_mismatch = "Wählen Sie im Dialog zur Bildschirmfreigabe denselben 
 no_system_audio_source = "Vexil hat keine Tonausgabe gefunden, von der Systemaudio aufgenommen werden kann. Schalten Sie Systemaudio aus oder prüfen Sie Ihre Toneinstellungen und versuchen Sie es dann erneut."
 pactl_missing = "Für Systemaudio unter Linux braucht Vexil `pactl`, um Monitorquellen zu finden, aber es wurde nicht im PATH gefunden. Installieren Sie es mit `apt install pulseaudio-utils`, `dnf install pulseaudio-utils` oder `pacman -S libpulse` und versuchen Sie es erneut. Verfügbare Eingabegeräte: {devices}."
 system_audio_unreachable = "Systemaudio unter Linux hat den Ausgabemonitor nicht erreicht"
-update_arch = "Aktualisieren Sie Vexil über Ihren Arch-Paketmanager oder installieren Sie das neueste Arch-Paket von cap.so/download."
+update_arch = "Aktualisieren Sie Vexil über Ihren Arch-Paketmanager oder installieren Sie das neueste Arch-Paket von github.com/tulsie-narine/vexil/releases."
 update_extracted_appimage = "Starten Sie das ursprüngliche Vexil-AppImage, um automatische Updates zu nutzen. Ein entpacktes AppImage kann sich nicht selbst aktualisieren."
-update_rpm = "Aktualisieren Sie Vexil über Ihren RPM-Paketmanager oder installieren Sie das neueste RPM von cap.so/download."
-update_unknown_install = "Für diese Vexil-Installation sind keine automatischen Updates verfügbar. Aktualisieren Sie sie über Ihren Paketmanager oder cap.so/download."
+update_rpm = "Aktualisieren Sie Vexil über Ihren RPM-Paketmanager oder installieren Sie das neueste RPM von github.com/tulsie-narine/vexil/releases."
+update_unknown_install = "Für diese Vexil-Installation sind keine automatischen Updates verfügbar. Aktualisieren Sie sie über Ihren Paketmanager oder github.com/tulsie-narine/vexil/releases."
 
 [screenshot_output.preset]
 gradient = "Verlauf {number}"

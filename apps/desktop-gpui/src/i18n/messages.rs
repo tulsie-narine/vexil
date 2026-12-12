@@ -29,7 +29,7 @@ const EXACT: &[(&str, fn() -> &'static str)] = &[
         tr::message::linux::system_audio_unreachable,
     ),
     (
-        "Update Vexil through your Arch package manager or install the latest Arch package from cap.so/download.",
+        "Update Vexil through your Arch package manager or install the latest Arch package from github.com/tulsie-narine/vexil/releases.",
         tr::message::linux::update_arch,
     ),
     (
@@ -37,11 +37,11 @@ const EXACT: &[(&str, fn() -> &'static str)] = &[
         tr::message::linux::update_extracted_appimage,
     ),
     (
-        "Update Vexil through your RPM package manager or install the latest RPM from cap.so/download.",
+        "Update Vexil through your RPM package manager or install the latest RPM from github.com/tulsie-narine/vexil/releases.",
         tr::message::linux::update_rpm,
     ),
     (
-        "Automatic updates are unavailable for this Vexil installation. Update it through your package manager or cap.so/download.",
+        "Automatic updates are unavailable for this Vexil installation. Update it through your package manager or github.com/tulsie-narine/vexil/releases.",
         tr::message::linux::update_unknown_install,
     ),
 ];

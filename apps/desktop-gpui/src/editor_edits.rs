@@ -3466,6 +3466,56 @@ pub fn set_clip_voice_eq(
     changed
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct DetachedAudio {
+    pub path: String,
+    pub name: String,
+    pub offset: f64,
+    pub duration: Option<f64>,
+}
+
+pub fn detach_clip_audio(
+    timeline: &mut TimelineConfiguration,
+    index: usize,
+    at: f64,
+    sources: Vec<DetachedAudio>,
+) -> Vec<u32> {
+    let Some(segment) = timeline.segments.get(index) else {
+        return Vec::new();
+    };
+    if (segment.timescale - 1.0).abs() >= f64::EPSILON {
+        return Vec::new();
+    }
+    let source_start = segment.start;
+    let length = segment.end - segment.start;
+    let mut lanes = Vec::new();
+    for source in sources {
+        let mut trim = source_start - source.offset;
+        let mut start = at.max(0.0);
+        if trim < 0.0 {
+            start -= trim;
+            trim = 0.0;
+        }
+        let mut end = at.max(0.0) + length;
+        if let Some(duration) = source.duration.filter(|duration| duration.is_finite()) {
+            end = end.min(start + (duration - trim).max(0.0));
+        }
+        if end - start < MIN_AUDIO_SEGMENT_DURATION {
+            continue;
+        }
+        let lane = free_lane(&timeline.audio_segments, start, end);
+        let mut audio =
+            default_audio_segment(start, end, lane, source.path, source.name, source.duration);
+        audio.trim_start = trim;
+        insert_audio_segment(timeline, audio);
+        lanes.push(lane);
+    }
+    if !lanes.is_empty() {
+        set_clip_muted(timeline, index, true);
+    }
+    lanes
+}
+
 pub fn set_clip_muted(timeline: &mut TimelineConfiguration, index: usize, muted: bool) -> bool {
     let Some(segment) = timeline.segments.get_mut(index) else {
         return false;
@@ -6522,6 +6572,47 @@ mod tests {
         assert_eq!(timeline.segments[1].volume(), 2.0);
         assert!(set_clip_volume(timeline, 1, 1.0));
         assert_eq!(timeline.segments[1].volume, None);
+    }
+
+    #[test]
+    fn detaching_clip_audio_adds_lined_up_tracks_and_mutes_the_clip() {
+        let mut config = two_clip_config();
+        let timeline = config.timeline.as_mut().unwrap();
+        let source_start = timeline.segments[1].start;
+        let length = timeline.segments[1].end - source_start;
+        let source = |path: &str, offset: f64| DetachedAudio {
+            path: path.to_string(),
+            name: path.to_string(),
+            offset,
+            duration: None,
+        };
+        let lanes = detach_clip_audio(
+            timeline,
+            1,
+            5.0,
+            vec![source("mic.ogg", 0.0), source("system.ogg", 0.0)],
+        );
+        assert_eq!(lanes, vec![0, 1]);
+        assert!(clip_is_muted(&timeline.segments[1]));
+        assert_eq!(timeline.audio_segments.len(), 2);
+        for audio in &timeline.audio_segments {
+            assert_eq!(audio.start, 5.0);
+            assert_eq!(audio.end, 5.0 + length);
+            assert_eq!(audio.trim_start, source_start);
+        }
+
+        let offset = source_start + 1.0;
+        detach_clip_audio(timeline, 0, 0.0, vec![source("late.ogg", offset)]);
+        let late = timeline
+            .audio_segments
+            .iter()
+            .find(|audio| audio.path == "late.ogg")
+            .unwrap();
+        assert_eq!(late.trim_start, 0.0);
+        assert!((late.start - (offset - timeline.segments[0].start)).abs() < 1e-9);
+
+        timeline.segments[0].timescale = 2.0;
+        assert!(detach_clip_audio(timeline, 0, 0.0, vec![source("fast.ogg", 0.0)]).is_empty());
     }
 
     #[test]

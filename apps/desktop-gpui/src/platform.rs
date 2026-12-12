@@ -949,7 +949,7 @@ mod mac {
             ),
             (
                 tr::menu::about::licensed().into(),
-                Some("https://github.com/CapSoftware/Cap/blob/main/LICENSE"),
+                Some("https://github.com/tulsie-narine/vexil/blob/main/LICENSE"),
             ),
         ]
     }

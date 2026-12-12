@@ -66,11 +66,8 @@ zoom = "拡大/縮小"
 [menu.help]
 title = "ヘルプ"
 documentation = "ドキュメント"
-faq = "FAQ"
-self_hosting = "セルフホスティング"
-help_center = "ヘルプセンター"
-system_status = "システムステータス"
-discord = "Discordコミュニティに参加"
+check_updates = "アップデートを確認"
+report_issue = "問題を報告"
 
 [settings.quality.instant]
 res_1080p = "実用的なアップロードサイズで文字がくっきり。"
@@ -1575,6 +1572,8 @@ prompt = "録画に映画のような3Dショットを追加"
 [editor.window.clip_menu]
 delete = "クリップを削除"
 delete_only_clip = "唯一のクリップは削除できません"
+detach_audio = "オーディオを切り離す"
+detached_system_audio = "{name} · システムオーディオ"
 hide_cursor = "カーソルを非表示"
 hide_cursor_description = "このクリップの再生中はフェードアウトします"
 keep_pitch = "ピッチを保持"
@@ -1634,6 +1633,7 @@ delete_recording = "録画を削除"
 export = "書き出し"
 open_bundle = "録画バンドルを開く"
 presets = "プリセット"
+update_available = "アップデートがあります"
 
 [editor.window.image]
 changed = "置き換えを選んでいる間にこの画像が変更されました。選択してもう一度お試しください。"
@@ -1872,10 +1872,10 @@ area_display_mismatch = "画面共有のダイアログで、録画範囲と同�
 no_system_audio_source = "システム音声を録音するためのサウンド出力が見つかりませんでした。システム音声をオフにするか、サウンド設定を確認してから、もう一度お試しください。"
 pactl_missing = "Linuxでシステム音声を録音するには、モニターソースを見つけるために`pactl`が必要ですが、PATHに見つかりませんでした。`apt install pulseaudio-utils`、`dnf install pulseaudio-utils`、または`pacman -S libpulse`でインストールしてから、もう一度お試しください。使用できる入力デバイス：{devices}。"
 system_audio_unreachable = "Linuxのシステム音声が出力モニターに接続できませんでした"
-update_arch = "ArchのパッケージマネージャーでVexilをアップデートするか、cap.so/downloadから最新のArchパッケージをインストールしてください。"
+update_arch = "ArchのパッケージマネージャーでVexilをアップデートするか、github.com/tulsie-narine/vexil/releasesから最新のArchパッケージをインストールしてください。"
 update_extracted_appimage = "自動アップデートを使うには、元のVexil AppImageを起動してください。展開したAppImageは自身をアップデートできません。"
-update_rpm = "RPMのパッケージマネージャーでVexilをアップデートするか、cap.so/downloadから最新のRPMをインストールしてください。"
-update_unknown_install = "このVexilのインストールでは自動アップデートを使用できません。パッケージマネージャーまたはcap.so/downloadからアップデートしてください。"
+update_rpm = "RPMのパッケージマネージャーでVexilをアップデートするか、github.com/tulsie-narine/vexil/releasesから最新のRPMをインストールしてください。"
+update_unknown_install = "このVexilのインストールでは自動アップデートを使用できません。パッケージマネージャーまたはgithub.com/tulsie-narine/vexil/releasesからアップデートしてください。"
 
 [screenshot_output.preset]
 gradient = "グラデーション{number}"
