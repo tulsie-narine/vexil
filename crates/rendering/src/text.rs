@@ -64,7 +64,7 @@ pub fn stagger_alpha(edge: StaggerEdge, unit: usize, units: usize) -> f32 {
     ease_out_cubic(((edge.progress - start) / WINDOW).clamp(0.0, 1.0))
 }
 
-fn parse_color(hex: &str) -> [f32; 4] {
+pub(crate) fn parse_color(hex: &str) -> [f32; 4] {
     parse_rgb_color(hex).unwrap_or([1.0, 1.0, 1.0, 1.0])
 }
 

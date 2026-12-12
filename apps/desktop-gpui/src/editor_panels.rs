@@ -2824,6 +2824,7 @@ pub enum PanelSlider {
     Image(ImageProperty),
     Video(ImageProperty),
     VideoVolume,
+    VideoBorder,
     VideoFadeIn,
     VideoFadeOut,
     Shape(crate::editor_shapes::ShapeProperty),
@@ -3759,6 +3760,7 @@ impl EditorWindow {
         match slider {
             PanelSlider::Image(property) | PanelSlider::Video(property) => property.limits(),
             PanelSlider::VideoVolume => (MIN_VOLUME_DB, MAX_VOLUME_DB, 1.),
+            PanelSlider::VideoBorder => (0., 25., 0.5),
             PanelSlider::VideoFadeIn | PanelSlider::VideoFadeOut => {
                 let duration = self
                     .timeline()
@@ -3829,6 +3831,10 @@ impl EditorWindow {
                 .video_segments
                 .get(index)
                 .map_or(0., |segment| property.read_video(segment)),
+            PanelSlider::VideoBorder => timeline
+                .video_segments
+                .get(index)
+                .map_or(0., |segment| segment.border_width),
             PanelSlider::VideoVolume | PanelSlider::VideoFadeIn | PanelSlider::VideoFadeOut => {
                 let Some(segment) = timeline.video_segments.get(index) else {
                     return 0.;
@@ -3996,6 +4002,12 @@ impl EditorWindow {
             PanelSlider::Video(property) => {
                 self.edit_video_segment("video-transform", index, window, cx, move |segment| {
                     property.write_video(segment, value);
+                    true
+                })
+            }
+            PanelSlider::VideoBorder => {
+                self.edit_video_segment("video-border", index, window, cx, move |segment| {
+                    segment.border_width = value.clamp(0., 25.);
                     true
                 })
             }
@@ -10463,6 +10475,48 @@ impl EditorWindow {
                 ),
             );
         }
+        let border_width = segment.border_width;
+        let border_color = segment.border_color.clone();
+        let border_gradient = segment.border_gradient_color.clone();
+        let has_border = border_width > 0.;
+        panel = panel
+            .child(self.slider_field(
+                tr::editor::panel::video::border(),
+                SliderKey::Panel(PanelSlider::VideoBorder, index),
+                "%",
+                cx,
+            ))
+            .children(has_border.then(|| {
+                self.render_color_input(ColorTarget::VideoBorder(index), &border_color, cx)
+            }))
+            .children(has_border.then(|| {
+                ui::Field::inline(&self.theme, tr::editor::panel::text_segment::gradient()).child(
+                    ui::Toggle::plain(
+                        &self.theme,
+                        SharedString::from(format!("video-border-gradient-{index}")),
+                        border_gradient.is_some(),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.edit_video_segment(
+                            "video-border-gradient",
+                            index,
+                            window,
+                            cx,
+                            move |segment| {
+                                segment.border_gradient_color =
+                                    match segment.border_gradient_color.is_some() {
+                                        true => None,
+                                        false => Some("#7c3aed".to_string()),
+                                    };
+                                true
+                            },
+                        );
+                    })),
+                )
+            }))
+            .children(border_gradient.filter(|_| has_border).map(|gradient| {
+                self.render_color_input(ColorTarget::VideoBorderGradient(index), &gradient, cx)
+            }));
         panel
             .child(self.slider_field(
                 tr::editor::panel::audio::volume(),

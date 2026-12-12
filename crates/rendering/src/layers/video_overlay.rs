@@ -72,7 +72,12 @@ pub(crate) fn visible_videos(
                 segment.flip_x,
                 segment.flip_y,
                 output_size,
-            )?;
+            )?
+            .with_border(
+                segment.border_width,
+                &segment.border_color,
+                segment.border_gradient_color.as_deref(),
+            );
             let last_frame = if segment.source_duration > 0.0 {
                 (segment.source_duration - 0.5 / f64::from(segment.fps.max(1))).max(0.0)
             } else {

@@ -606,6 +606,7 @@ to = "bis"
 
 [editor.panel.video]
 arrange_help = "Ziehen Sie das Video, um es zu verschieben. Ziehen Sie an einer Ecke, um die Größe zu ändern, oder drehen Sie es mit dem Drehregler unten."
+border = "Rahmen"
 
 [editor.panel.zoom]
 instant_cut = "Sofort"

@@ -780,6 +780,8 @@ pub enum ColorTarget {
     /// A shape's stroke and fill, per shape index.
     ShapeStroke(usize),
     ShapeFill(usize),
+    VideoBorder(usize),
+    VideoBorderGradient(usize),
 }
 
 impl ColorTarget {
@@ -1886,6 +1888,18 @@ impl EditorWindow {
                 .as_ref()
                 .and_then(|timeline| timeline.text_segments.get(index))
                 .and_then(|segment| segment.background_color.clone()),
+            ColorTarget::VideoBorder(index) => self
+                .project
+                .timeline
+                .as_ref()
+                .and_then(|timeline| timeline.video_segments.get(index))
+                .map(|segment| segment.border_color.clone()),
+            ColorTarget::VideoBorderGradient(index) => self
+                .project
+                .timeline
+                .as_ref()
+                .and_then(|timeline| timeline.video_segments.get(index))
+                .and_then(|segment| segment.border_gradient_color.clone()),
             ColorTarget::TextStroke(index) => self
                 .project
                 .timeline
@@ -2036,6 +2050,24 @@ impl EditorWindow {
                         return false;
                     }
                     segment.background_color = Some(hex);
+                    true
+                })
+            }
+            ColorTarget::VideoBorder(index) => {
+                self.edit_video_segment("video-border-color", index, window, cx, move |segment| {
+                    if segment.border_color == hex {
+                        return false;
+                    }
+                    segment.border_color = hex;
+                    true
+                })
+            }
+            ColorTarget::VideoBorderGradient(index) => {
+                self.edit_video_segment("video-border-gradient", index, window, cx, move |segment| {
+                    if segment.border_gradient_color.as_deref() == Some(hex.as_str()) {
+                        return false;
+                    }
+                    segment.border_gradient_color = Some(hex);
                     true
                 })
             }

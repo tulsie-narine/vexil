@@ -2,6 +2,9 @@ struct ImageUniforms {
     center_size: vec4<f32>,
     rotation_opacity_radius: vec4<f32>,
     flips: vec4<f32>,
+    border: vec4<f32>,
+    border_start: vec4<f32>,
+    border_end: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> uniforms: ImageUniforms;
@@ -38,6 +41,14 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let feather = max(fwidth(distance), 0.0001);
     let coverage = 1.0 - smoothstep(-feather, 0.0, distance);
     let inside = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
-    return select(vec4<f32>(0.0), color, inside)
-        * coverage * uniforms.rotation_opacity_radius.z;
+    var shaded = select(vec4<f32>(0.0), color, inside);
+    let border_width = uniforms.border.x;
+    if (border_width > 0.0) {
+        let along = clamp(dot(local / uniforms.center_size.zw, vec2<f32>(0.70710677)) + 0.5, 0.0, 1.0);
+        let end = select(uniforms.border_start, uniforms.border_end, uniforms.border.y > 0.5);
+        let ring = mix(uniforms.border_start, end, along);
+        let band = smoothstep(-feather, 0.0, distance + border_width);
+        shaded = mix(shaded, ring, band);
+    }
+    return shaded * coverage * uniforms.rotation_opacity_radius.z;
 }

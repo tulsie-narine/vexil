@@ -606,6 +606,7 @@ to = "à"
 
 [editor.panel.video]
 arrange_help = "Faites glisser la vidéo pour la déplacer. Tirez un coin pour la redimensionner, ou utilisez le réglage de rotation ci-dessous pour la faire pivoter."
+border = "Bordure"
 
 [editor.panel.zoom]
 instant_cut = "Instantanée"

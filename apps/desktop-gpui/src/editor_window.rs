@@ -2740,6 +2740,18 @@ struct OpenTextMenu {
     placement: ClipSpeedMenu,
 }
 
+fn shown_project_name(pretty_name: &str, project_path: &std::path::Path) -> String {
+    let stem = project_path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().trim().to_string())
+        .unwrap_or_default();
+    if !stem.is_empty() && pretty_name.trim() == tr::import::blank_name() && !stem.starts_with(tr::import::blank_name()) {
+        stem
+    } else {
+        pretty_name.to_string()
+    }
+}
+
 struct OpenVideoMenu {
     index: usize,
     placement: ClipSpeedMenu,
@@ -3217,7 +3229,7 @@ impl EditorWindow {
             self.view.transform = Transform::initial(summary.duration);
         }
         self.name_input.update(cx, |input, cx| {
-            input.set_text(summary.pretty_name.clone(), cx);
+            input.set_text(shown_project_name(&summary.pretty_name, &self.project_path), cx);
             input.set_disabled(false, cx);
         });
         self.state = LoadState::Ready(Box::new(summary));
@@ -4165,7 +4177,7 @@ impl EditorWindow {
             self.timeline =
                 TimelineModel::build(&update.seed.project, self.has_camera, self.multiple_clips);
             self.name_input.update(cx, |input, cx| {
-                input.set_text(update.seed.pretty_name.clone(), cx)
+                input.set_text(shown_project_name(&update.seed.pretty_name, &self.project_path), cx)
             });
             self.preparing_seed = Some(update.seed);
         }
@@ -13628,8 +13640,17 @@ impl EditorWindow {
                             })),
                     )
                     .child(
-                        ui::EditorButton::plain(&theme, "save-project-as")
+                        ui::EditorButton::plain(&theme, "save-project")
                             .left_icon("icons/save.svg")
+                            .tooltip(&theme, tr::common::save())
+                            .disabled(!self.project_ready())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.save_project_now(window, cx);
+                            })),
+                    )
+                    .child(
+                        ui::EditorButton::plain(&theme, "save-project-as")
+                            .left_icon("icons/copy.svg")
                             .when(self.saving_as, |button| {
                                 button.label(tr::editor::window::save::saving())
                             })

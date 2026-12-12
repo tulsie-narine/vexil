@@ -85,7 +85,7 @@ impl EditorWindow {
         if let Some(name) = destination
             .file_stem()
             .map(|stem| stem.to_string_lossy().trim().to_string())
-            .filter(|name| (5..=100).contains(&name.chars().count()))
+            .filter(|name| (1..=100).contains(&name.chars().count()))
             && let Ok(mut meta) = RecordingMeta::load_for_project(&destination)
         {
             meta.pretty_name = name;

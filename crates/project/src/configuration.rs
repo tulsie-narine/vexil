@@ -2420,6 +2420,9 @@ pub struct VideoSegment {
     pub flip_x: bool,
     pub flip_y: bool,
     pub lock_aspect: bool,
+    pub border_width: f32,
+    pub border_color: String,
+    pub border_gradient_color: Option<String>,
 }
 
 impl Default for VideoSegment {
@@ -2448,6 +2451,9 @@ impl Default for VideoSegment {
             flip_x: false,
             flip_y: false,
             lock_aspect: true,
+            border_width: 0.0,
+            border_color: "#ffffff".to_string(),
+            border_gradient_color: None,
         }
     }
 }

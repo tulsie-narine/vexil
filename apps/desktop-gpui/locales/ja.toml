@@ -606,6 +606,7 @@ to = "〜"
 
 [editor.panel.video]
 arrange_help = "動画をドラッグして移動します。角を引っ張るとサイズを変更でき、下の回転コントロールで回転できます。"
+border = "枠線"
 
 [editor.panel.zoom]
 instant_cut = "瞬時"

@@ -93,6 +93,9 @@ pub(crate) struct ImageUniforms {
     pub(crate) center_size: [f32; 4],
     rotation_opacity_radius: [f32; 4],
     flips: [f32; 4],
+    border: [f32; 4],
+    border_start: [f32; 4],
+    border_end: [f32; 4],
 }
 
 struct CachedDraw {
@@ -159,6 +162,9 @@ pub(crate) fn overlay_uniforms(
             0.0,
             0.0,
         ],
+        border: [0.0; 4],
+        border_start: [0.0; 4],
+        border_end: [0.0; 4],
     })
 }
 
@@ -177,6 +183,24 @@ impl ImageUniforms {
         };
         self.flips[2] = scale_x;
         self.flips[3] = scale_y;
+        self
+    }
+
+    pub(crate) fn with_border(mut self, width: f32, color: &str, gradient: Option<&str>) -> Self {
+        if !width.is_finite() || width <= 0.0 {
+            return self;
+        }
+        let shorter = self.center_size[2].min(self.center_size[3]);
+        let start = crate::text::parse_color(color);
+        let end = gradient.map_or(start, crate::text::parse_color);
+        self.border = [
+            width.clamp(0.0, 50.0) * 0.01 * shorter,
+            u8::from(gradient.is_some()) as f32,
+            0.0,
+            0.0,
+        ];
+        self.border_start = start;
+        self.border_end = end;
         self
     }
 }
