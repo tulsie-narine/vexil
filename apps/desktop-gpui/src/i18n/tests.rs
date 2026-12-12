@@ -76,7 +76,6 @@ fn english_matches_the_literals_it_replaced() {
             tr::menu::about::licensed(),
             "Licensed under AGPL-3.0".into(),
         ),
-        (tr::menu::about::website(), "Website".into()),
         (tr::menu::about::commit(), "Commit".into()),
         (tr::menu::help::documentation(), "Documentation".into()),
         (tr::menu::help::faq(), "FAQ".into()),

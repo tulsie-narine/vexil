@@ -16,7 +16,7 @@ license = "AGPL-3.0"
 publish = false
 
 [[bin]]
-name = "cap-gpui"
+name = "Vexil"
 path = "src/main.rs"
 
 [dependencies]

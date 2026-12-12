@@ -951,7 +951,6 @@ mod mac {
                 tr::menu::about::licensed().into(),
                 Some("https://github.com/CapSoftware/Cap/blob/main/LICENSE"),
             ),
-            (tr::menu::about::website().into(), Some("https://cap.so")),
         ]
     }
 
@@ -4387,7 +4386,7 @@ mod stub {
             });
         if let Err(error) = spawned {
             OPEN.store(false, Ordering::Release);
-            tracing::warn!(%error, "could not open About Cap");
+            tracing::warn!(%error, "could not open About Vexil");
         }
     }
     // The pickers' global Escape and Return: on X11 a grab held while the
@@ -4812,7 +4811,7 @@ mod file_dialog_tests {
         assert!(
             LinuxFileDialogError::RestartRequired
                 .message()
-                .contains("restart Cap")
+                .contains("restart Vexil")
         );
     }
 

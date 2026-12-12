@@ -54,8 +54,10 @@ pub fn open_prepared_audio_in_editor<Keep: Send + 'static>(
         // creation then refuses it, so pick again.
         let mut attempts = 0;
         loop {
-            let name =
-                cap_utils::ensure_unique_filename(&format!("{folder}.cap"), &recordings_dir)?;
+            let name = cap_utils::ensure_unique_filename(
+                &crate::branding::project_file_name(&folder),
+                &recordings_dir,
+            )?;
             let project_path = recordings_dir.join(name);
             match create_audio_only_project(&project_path, &pretty_name, &sources) {
                 Ok(_) => break Ok(project_path),
@@ -88,8 +90,10 @@ pub fn open_blank_in_editor(cx: &mut App) {
         let folder = sanitize_filename::sanitize(&pretty_name);
         let mut attempts = 0;
         loop {
-            let name =
-                cap_utils::ensure_unique_filename(&format!("{folder}.cap"), &recordings_dir)?;
+            let name = cap_utils::ensure_unique_filename(
+                &crate::branding::project_file_name(&folder),
+                &recordings_dir,
+            )?;
             let project_path = recordings_dir.join(name);
             match create_blank_project(&project_path, &pretty_name) {
                 Ok(_) => {

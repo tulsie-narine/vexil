@@ -30,18 +30,18 @@ fn main() {
 
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         // Export dispatch constructs media futures on the UI thread before Tokio can poll them.
-        println!("cargo:rustc-link-arg-bin=cap-gpui=/STACK:16777216");
+        println!("cargo:rustc-link-arg-bin=Vexil=/STACK:16777216");
     }
 
     let icon = "icons/icon.ico";
     println!("cargo:rerun-if-changed={icon}");
     tauri_winres::WindowsResource::new()
         .set_icon_with_id(icon, "1")
-        .set("ProductName", "Cap")
-        .set("FileDescription", "Cap")
-        .set("OriginalFilename", "Cap.exe")
+        .set("ProductName", "Vexil")
+        .set("FileDescription", "Vexil")
+        .set("OriginalFilename", "Vexil.exe")
         .compile()
-        .expect("failed to compile the Cap Windows icon resource");
+        .expect("failed to compile the Vexil Windows icon resource");
 }
 
 /// `native/live_text.swift` as a static library: Live Text is a Swift-only

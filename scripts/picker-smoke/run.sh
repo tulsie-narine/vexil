@@ -21,7 +21,7 @@ env CAP_GPUI_APP_DATA_DIR="$OUT/profile" \
     CAP_GPUI_LOG_DIR="$OUT/profile/logs" \
     CAP_GPUI_AUTO_NO_MIC=1 \
     CAP_PICKER_PROBE_OUTPUT="$report" \
-    RUST_LOG="${RUST_LOG:-cap_gpui=info}" \
+    RUST_LOG="${RUST_LOG:-Vexil=info}" \
     "$APP" > "$OUT/app.log" 2>&1 &
 pid=$!
 

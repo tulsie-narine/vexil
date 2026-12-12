@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Usage: gpui-app-bench.py --base <cap-gpui> --head <cap-gpui> --fixture <studio .cap> --out <dir>
+"""Usage: gpui-app-bench.py --base <Vexil> --head <Vexil> --fixture <studio .cap> --out <dir>
 
 Medians are compared rather than means: the editor decodes video while it
 plays, so means and tails swing with the decoder.

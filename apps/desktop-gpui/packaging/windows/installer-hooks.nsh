@@ -44,7 +44,7 @@ SetCompressorDictSize 128
     Pop $0
     Pop $1
     ${If} $0 == 2
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Cap's command line tool is still running, for example a recording started with cap record or an export. Stop it, then click Retry." /SD IDCANCEL IDRETRY ${CapToolsCheck}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Vexil's command line tool is still running, for example a recording started with cap record or an export. Stop it, then click Retry." /SD IDCANCEL IDRETRY ${CapToolsCheck}
       Abort "${ABORT_TEXT}"
     ${EndIf}
   ${EndIf}
@@ -56,20 +56,20 @@ SetCompressorDictSize 128
 ; Cap 0.6.0 ran its GPUI app as cap-gpui.exe next to Cap.exe. The template
 ; only closes Cap.exe before copying files, so a running cap-gpui.exe would keep
 ; the shared FFmpeg DLLs locked and stop the update with a file-in-use error.
-; Cap lists itself under "Open with" for images when it runs (Cap.Image in
+; Vexil lists itself under "Open with" for images when it runs (Vexil.Image in
 ; HKCU). Removed only while it still points at this install's Cap.exe, so a
 ; second install elsewhere keeps its own.
 !macro RemoveCapImageOpenWith
   Push $0
-  ReadRegStr $0 HKCU "Software\Classes\Cap.Image\shell\open\command" ""
-  ${If} $0 == `"$INSTDIR\Cap.exe" "%1"`
-    DeleteRegKey HKCU "Software\Classes\Cap.Image"
-    DeleteRegValue HKCU "Software\Classes\.png\OpenWithProgids" "Cap.Image"
-    DeleteRegValue HKCU "Software\Classes\.jpg\OpenWithProgids" "Cap.Image"
-    DeleteRegValue HKCU "Software\Classes\.jpeg\OpenWithProgids" "Cap.Image"
-    DeleteRegValue HKCU "Software\Classes\.webp\OpenWithProgids" "Cap.Image"
-    DeleteRegValue HKCU "Software\Classes\.tif\OpenWithProgids" "Cap.Image"
-    DeleteRegValue HKCU "Software\Classes\.tiff\OpenWithProgids" "Cap.Image"
+  ReadRegStr $0 HKCU "Software\Classes\Vexil.Image\shell\open\command" ""
+  ${If} $0 == `"$INSTDIR\Vexil.exe" "%1"`
+    DeleteRegKey HKCU "Software\Classes\Vexil.Image"
+    DeleteRegValue HKCU "Software\Classes\.png\OpenWithProgids" "Vexil.Image"
+    DeleteRegValue HKCU "Software\Classes\.jpg\OpenWithProgids" "Vexil.Image"
+    DeleteRegValue HKCU "Software\Classes\.jpeg\OpenWithProgids" "Vexil.Image"
+    DeleteRegValue HKCU "Software\Classes\.webp\OpenWithProgids" "Vexil.Image"
+    DeleteRegValue HKCU "Software\Classes\.tif\OpenWithProgids" "Vexil.Image"
+    DeleteRegValue HKCU "Software\Classes\.tiff\OpenWithProgids" "Vexil.Image"
   ${EndIf}
   Pop $0
 !macroend
@@ -77,7 +77,7 @@ SetCompressorDictSize 128
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro CheckIfAppIsRunning "cap-gpui.exe" "${PRODUCTNAME}"
   !insertmacro EndCapMcpServers
-  !insertmacro WaitForCapCommandLineTools "Cap was not updated because its command line tool is still running."
+  !insertmacro WaitForCapCommandLineTools "Vexil was not updated because its command line tool is still running."
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -88,6 +88,6 @@ SetCompressorDictSize 128
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro EndCapMcpServers
-  !insertmacro WaitForCapCommandLineTools "Cap was not uninstalled because its command line tool is still running."
+  !insertmacro WaitForCapCommandLineTools "Vexil was not uninstalled because its command line tool is still running."
   !insertmacro RemoveCapImageOpenWith
 !macroend

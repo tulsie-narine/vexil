@@ -122,7 +122,7 @@ if wait_log "overlays opened" 30; then
 fi
 result s2_area_captured "$(count "screenshot captured")"
 stop
-[[ -n ${SWEEP_TRACE:-} ]] && cp "$profile/logs/cap-gpui.log.stderr" "$sweep/s2-wayland-debug.log" 2>/dev/null
+[[ -n ${SWEEP_TRACE:-} ]] && cp "$profile/logs/vexil.log.stderr" "$sweep/s2-wayland-debug.log" 2>/dev/null
 launch s2-display CAP_GPUI_AUTO_PIN="$HOME/pin.png" CAP_GPUI_AUTO_PIN_DELAY=2000 \
   CAP_GPUI_AUTO_RECORD=screenshot CAP_GPUI_AUTO_OVERLAY=display CAP_GPUI_AUTO_DISPLAY=0 \
   CAP_GPUI_AUTO_RECORD_DELAY=7 CAP_GPUI_AUTO_OVERLAY_WAIT_MS=6000
@@ -329,7 +329,7 @@ print("pin changed by %.1f" % ImageStat.Stat(ImageChops.difference(a, b)).mean[0
       fi
     fi
     stop
-    [[ -n ${SWEEP_TRACE:-} ]] && cp "$profile/logs/cap-gpui.log.stderr" "$sweep/s8-$run-wayland-debug.log" 2>/dev/null
+    [[ -n ${SWEEP_TRACE:-} ]] && cp "$profile/logs/vexil.log.stderr" "$sweep/s8-$run-wayland-debug.log" 2>/dev/null
   done
 fi
 

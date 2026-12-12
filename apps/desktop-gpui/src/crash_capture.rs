@@ -25,11 +25,11 @@ use std::{
 };
 
 /// Appended to; read by `cap_utils::log_upload` under the log prefix.
-pub const CRASH_FILE: &str = "cap-gpui.log.crashes";
+pub const CRASH_FILE: &str = "vexil.log.crashes";
 /// Rewritten per session; the previous session's copy is kept beside it.
-pub const STDERR_FILE: &str = "cap-gpui.log.stderr";
-const PREVIOUS_STDERR_FILE: &str = "cap-gpui.log.stderr-previous";
-const SESSION_FILE: &str = "cap-gpui.session";
+pub const STDERR_FILE: &str = "vexil.log.stderr";
+const PREVIOUS_STDERR_FILE: &str = "vexil.log.stderr-previous";
+const SESSION_FILE: &str = "vexil.session";
 /// A crash loop must not fill the disk.
 const MAX_CRASH_FILE_BYTES: u64 = 512 * 1024;
 /// A native library that keeps complaining must not either; the upload only

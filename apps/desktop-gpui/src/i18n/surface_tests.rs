@@ -26,7 +26,7 @@ fn recovery_errors_name_the_folder_and_say_nothing_was_deleted() {
     assert_eq!(
         tr::main::recovery::error::rebuild_failed("concat failed", path),
         format!(
-            "Cap could not rebuild this recording (concat failed). Nothing was deleted, and the original files are in {path}."
+            "Vexil could not rebuild this recording (concat failed). Nothing was deleted, and the original files are in {path}."
         )
     );
     assert_eq!(

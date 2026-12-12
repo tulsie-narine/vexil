@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: x11-stale-wayland.sh <cap-gpui> <ffmpeg lib dir> <out-dir>
+# Usage: x11-stale-wayland.sh <Vexil> <ffmpeg lib dir> <out-dir>
 set -uo pipefail
 . "$(dirname "$0")/../lib/cap-profile.sh"
 command -v Xvfb >/dev/null || { echo "install xvfb" >&2; exit 2; }

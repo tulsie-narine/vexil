@@ -29,19 +29,19 @@ const EXACT: &[(&str, fn() -> &'static str)] = &[
         tr::message::linux::system_audio_unreachable,
     ),
     (
-        "Update Cap through your Arch package manager or install the latest Arch package from cap.so/download.",
+        "Update Vexil through your Arch package manager or install the latest Arch package from cap.so/download.",
         tr::message::linux::update_arch,
     ),
     (
-        "Launch the original Cap AppImage to use automatic updates. An extracted AppImage cannot update itself.",
+        "Launch the original Vexil AppImage to use automatic updates. An extracted AppImage cannot update itself.",
         tr::message::linux::update_extracted_appimage,
     ),
     (
-        "Update Cap through your RPM package manager or install the latest RPM from cap.so/download.",
+        "Update Vexil through your RPM package manager or install the latest RPM from cap.so/download.",
         tr::message::linux::update_rpm,
     ),
     (
-        "Automatic updates are unavailable for this Cap installation. Update it through your package manager or cap.so/download.",
+        "Automatic updates are unavailable for this Vexil installation. Update it through your package manager or cap.so/download.",
         tr::message::linux::update_unknown_install,
     ),
 ];
@@ -64,7 +64,7 @@ const WRAPPED: &[Wrapped] = &[
     },
     Wrapped {
         prefix: "Low storage. Your recording files are preserved at ",
-        suffix: ". Free up space, then recover the recording in Cap.",
+        suffix: ". Free up space, then recover the recording in Vexil.",
         nested: false,
         translate: |path| tr::message::recording::low_storage_preserved(path),
     },

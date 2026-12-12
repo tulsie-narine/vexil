@@ -17,7 +17,7 @@ Each run (`run-desktop.sh <desktop> <package> <out-dir> [KEY=VALUE...]`):
 1. boots a fresh container with systemd as PID 1, a user session and PipeWire;
 2. starts the desktop (`gnome-up.sh` or `arch-up.sh`) and installs the package
    (`.deb` on GNOME, AppImage anywhere) or mounts a local build with
-   `DEV_BIN=<cap-gpui> DEV_LIBS=<FFmpeg lib dir>`;
+   `DEV_BIN=<Vexil> DEV_LIBS=<FFmpeg lib dir>`;
 3. runs `scenario-start-stop.sh`: launch Cap in a launcher-style systemd scope,
    start a Display recording from the overlay, approve the shortcut
    (`atspi-press.py`, the dialog's Add button) or click the tray item from a
@@ -105,7 +105,7 @@ real login activates.
 
 ## Checks without a desktop
 
-- `x11-camera.sh <cap-gpui> <ffmpeg lib dir> <out-dir>` records the display on
+- `x11-camera.sh <Vexil> <ffmpeg lib dir> <out-dir>` records the display on
   Xvfb (X11 capture, no portal) with a camera: a v4l2loopback device that
   ffmpeg feeds a 1280x720 test pattern, as YUYV, NV12 or MJPEG
   (`CAMERA_FORMAT`; CI runs all three). Cap waits for the Stop shortcut to start
@@ -117,14 +117,14 @@ real login activates.
   seconds, and fails if any result is missing. It
   needs root for modprobe, and runs in the Hyprland job, whose hosted runner
   can build the module.
-- `x11-capture.sh <cap-gpui> <ffmpeg lib dir> <out-dir>` records the display,
+- `x11-capture.sh <Vexil> <ffmpeg lib dir> <out-dir>` records the display,
   an area and another app's window on Xvfb (MIT-SHM capture, no portal),
   pressing the Stop shortcut with real X input where Cap waits for it, records
   the microphone and system audio from a tone a private PulseAudio plays, takes
   a screenshot, and checks the size, length and loudness of each result. It also
   checks the window picker offers the other app's window rather than one of
   Cap's own.
-- `x11-stale-wayland.sh <cap-gpui> <ffmpeg lib dir> <out-dir>` starts Cap on
+- `x11-stale-wayland.sh <Vexil> <ffmpeg lib dir> <out-dir>` starts Cap on
   Xvfb with `WAYLAND_DISPLAY` naming a socket nothing listens on, as a systemd
   user environment keeps it after a Wayland session ends, and checks Cap falls
   back to the X display instead of failing to start.

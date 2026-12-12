@@ -24,7 +24,7 @@ use crate::{
 
 /// `productName` in `tauri.conf.json`, which is what macOS renames the first
 /// submenu to.
-pub const APP_NAME: &str = "Cap";
+pub const APP_NAME: &str = crate::branding::PRODUCT_NAME;
 
 pub fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")

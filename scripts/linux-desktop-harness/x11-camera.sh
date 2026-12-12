@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: x11-camera.sh <cap-gpui> <ffmpeg lib dir> <out-dir>
+# Usage: x11-camera.sh <Vexil> <ffmpeg lib dir> <out-dir>
 # CAMERA_FORMAT picks what the virtual camera sends: yuyv422 (default), nv12
 # or mjpeg, the three formats Cap's Linux camera path converts.
 set -uo pipefail

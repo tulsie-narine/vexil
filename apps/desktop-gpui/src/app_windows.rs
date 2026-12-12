@@ -358,7 +358,7 @@ pub fn init(cx: &mut App) {
 /// window to its launcher entry, icon and dock item; a window without it shows
 /// up as an unnamed "Unknown" app.
 #[cfg(target_os = "linux")]
-pub(crate) const APP_ID: &str = "Cap";
+pub(crate) const APP_ID: &str = "Vexil";
 
 /// The app id Cap's windows carry. GNOME Shell asks the portals' questions
 /// (screenshot access) only for the focused app, matched as the window's app
@@ -477,7 +477,7 @@ fn open_editor_window(
             // `Some(Some(LogicalPosition::new(20.0, 32.0)))`, and the header's
             // left group reserves an `h-full w-16` spacer for them.
             titlebar: Some(gpui::TitlebarOptions {
-                title: Some("Cap Editor".into()),
+                title: Some("Vexil".into()),
                 appears_transparent: true,
                 traffic_light_position: editor_window::TRAFFIC_LIGHTS,
             }),
@@ -2108,7 +2108,7 @@ pub(crate) fn request_editor_deletion(
             return;
         }
         if !platform::confirm_dialog(
-            "Cap",
+            "Vexil",
             tr::main::delete_recording_confirm(),
             tr::common::yes(),
             tr::common::no(),

@@ -6,6 +6,7 @@ mod app_sounds;
 mod app_windows;
 mod assets;
 mod audio_project;
+mod branding;
 mod camera_picture;
 mod caption_export;
 mod crash_capture;
@@ -104,20 +105,18 @@ fn resolve_auto_editor(target: &str) -> Option<std::path::PathBuf> {
 /// properties are cached, which every finished portal request is; at `warn`
 /// that filled each Linux log with lines that say nothing.
 const DEFAULT_LOG_FILTER: &str =
-    "warn,cap_gpui=info,wgpu_core=error,wgpu_hal=error,zbus::proxy=error";
+    "warn,Vexil=info,wgpu_core=error,wgpu_hal=error,zbus::proxy=error";
 
 /// stdout, plus a rolling daily file the Feedback page can upload.
 ///
-/// Mirrors `src-tauri/src/main.rs`: `tracing_appender::rolling::daily` into
-/// `~/Library/Logs/so.cap.desktop` on macOS (the directory the Tauri app
-/// already writes into) under a **different** filename prefix, so the two apps
-/// never interleave lines into one file. Returns the non-blocking writer's
+/// `tracing_appender::rolling::daily` into [`diagnostics::logs_dir`] under
+/// the `vexil.log` prefix. Returns the non-blocking writer's
 /// guard, which has to outlive `main` or the last lines never reach the disk.
 fn init_logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     use tracing_subscriber::{Layer as _, layer::SubscriberExt as _, util::SubscriberInitExt as _};
 
-    // The binary is `cap-gpui`, so the crate these spans are recorded under is
-    // `cap_gpui` -- not `cap_desktop_gpui`, which is the package name and
+    // The binary is `Vexil`, so the crate these spans are recorded under is
+    // `Vexil` -- not `cap_desktop_gpui`, which is the package name and
     // matches nothing.
     let filter = || {
         tracing_subscriber::EnvFilter::try_from_default_env()
@@ -215,6 +214,7 @@ fn app_runtime() -> tokio::runtime::Runtime {
 }
 
 fn main() {
+    branding::adopt_environment();
     // A copy of Cap started to self-test a hardware H264 encoder runs only
     // that test and exits, before logging, crash capture or single-instance.
     cap_enc_ffmpeg::isolated_self_test::run_child_or_register_host();
@@ -262,7 +262,11 @@ fn main() {
         std::process::exit(status);
     }
 
+    let migration_notes = branding::migrate_legacy_data();
     startup::begin(init_logging());
+    for note in migration_notes {
+        tracing::info!("{note}");
+    }
     crash_capture::install(&diagnostics::logs_dir());
     #[cfg(target_os = "linux")]
     if let Some(wayland_display) = stale_wayland_display {
@@ -500,7 +504,7 @@ mod logging_tests {
             tracing::warn!(target: "zbus::proxy", "Failed to populate properties cache");
             tracing::error!(target: "zbus::proxy", "a zbus error still shows");
             tracing::warn!(target: "zbus::connection", "other zbus warnings still show");
-            tracing::info!(target: "cap_gpui::session", "recording started");
+            tracing::info!(target: "Vexil::session", "recording started");
         });
         let logged = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
         assert!(

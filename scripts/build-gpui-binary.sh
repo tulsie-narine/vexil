@@ -59,7 +59,7 @@ node "$repo_root/scripts/sync-desktop-versions.mjs"
 	fi
 )
 
-source_binary="$artifact_dir/cap-gpui$extension"
+source_binary="$artifact_dir/Vexil$extension"
 if [[ ! -f "$source_binary" ]]; then
 	echo "error: built GPUI binary not found at $source_binary" >&2
 	exit 1

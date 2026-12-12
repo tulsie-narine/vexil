@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="vexil-bg" x1="96" y1="40" x2="928" y2="984" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3B1CF0"/>
+      <stop offset="0.6" stop-color="#7C3AED"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <radialGradient id="vexil-glow" cx="936" cy="964" r="600" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.9"/>
+      <stop offset="0.45" stop-color="#22D3EE" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vexil-sheen" x1="512" y1="0" x2="512" y2="600" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="vexil-arm" x1="512" y1="760" x2="736" y2="276" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#A5F3FC"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#vexil-bg)"/>
+  <rect width="1024" height="1024" rx="232" fill="url(#vexil-glow)"/>
+  <rect width="1024" height="1024" rx="232" fill="url(#vexil-sheen)"/>
+  <rect x="6" y="6" width="1012" height="1012" rx="226" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="12"/>
+  <path d="M300 292L512 744" stroke="#FFFFFF" stroke-width="148" stroke-linecap="round"/>
+  <path d="M512 744L724 292" stroke="url(#vexil-arm)" stroke-width="148" stroke-linecap="round"/>
+  <path d="M474 324L562 376L474 428Z" fill="#A5F3FC" stroke="#A5F3FC" stroke-width="22" stroke-linejoin="round"/>
+</svg>

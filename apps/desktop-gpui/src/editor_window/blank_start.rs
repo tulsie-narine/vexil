@@ -115,7 +115,7 @@ fn sort_dropped(paths: &[PathBuf]) -> Option<DroppedFiles> {
             .is_some_and(|extension| list.iter().any(|item| extension.eq_ignore_ascii_case(item)))
     };
     if let Some(recording) = paths.iter().find(|path| {
-        (path.is_dir() && extension_in(path, &["cap"]))
+        (path.is_dir() && extension_in(path, &crate::branding::PROJECT_EXTENSIONS))
             || (path.is_file() && extension_in(path, &["mp4"]))
     }) {
         return Some(DroppedFiles::Recording(recording.clone()));

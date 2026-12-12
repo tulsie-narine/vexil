@@ -97,8 +97,11 @@ fn sanitize_filename(name: &str) -> String {
 /// through the helper the image import uses so a long source name is cut to
 /// fit a folder name instead of failing the import.
 fn unique_project_path(recordings_dir: &Path, sanitized_name: &str) -> Result<PathBuf, String> {
-    cap_utils::ensure_unique_filename(&format!("{sanitized_name}.cap"), recordings_dir)
-        .map(|name| recordings_dir.join(name))
+    cap_utils::ensure_unique_filename(
+        &crate::branding::project_file_name(sanitized_name),
+        recordings_dir,
+    )
+    .map(|name| recordings_dir.join(name))
 }
 
 fn check_project_exists(project_path: &Path) -> bool {
@@ -434,7 +437,7 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
         Err(error) => {
             ProgressSink {
                 tx,
-                project_path: &recordings_dir.join(format!("{sanitized_name}.cap")),
+                project_path: &recordings_dir.join(crate::branding::project_file_name(&sanitized_name)),
             }
             .send(ImportStage::Failed, &error);
             return;
@@ -2938,15 +2941,15 @@ mod tests {
         let dir = temp_dir("unique");
 
         let first = unique_project_path(&dir, "Video 2026-01-01 at 10.00.00").unwrap();
-        assert!(first.ends_with("Video 2026-01-01 at 10.00.00.cap"));
+        assert!(first.ends_with("Video 2026-01-01 at 10.00.00.vexil"));
         std::fs::create_dir_all(&first).unwrap();
 
         let second = unique_project_path(&dir, "Video 2026-01-01 at 10.00.00").unwrap();
-        assert!(second.ends_with("Video 2026-01-01 at 10.00.00 (1).cap"));
+        assert!(second.ends_with("Video 2026-01-01 at 10.00.00 (1).vexil"));
         std::fs::create_dir_all(&second).unwrap();
 
         let third = unique_project_path(&dir, "Video 2026-01-01 at 10.00.00").unwrap();
-        assert!(third.ends_with("Video 2026-01-01 at 10.00.00 (2).cap"));
+        assert!(third.ends_with("Video 2026-01-01 at 10.00.00 (2).vexil"));
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -2966,8 +2969,8 @@ mod tests {
             assert!(folder.len() <= 255, "{} bytes", folder.len());
             assert!(folder.starts_with("aaaa"), "{folder}");
         }
-        assert!(first.to_str().unwrap().ends_with(".cap"));
-        assert!(second.to_str().unwrap().ends_with(" (1).cap"));
+        assert!(first.to_str().unwrap().ends_with(".vexil"));
+        assert!(second.to_str().unwrap().ends_with(" (1).vexil"));
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -2991,9 +2994,9 @@ mod tests {
                 let folder = path.file_name().unwrap().to_str().unwrap();
                 assert!(folder.len() <= 255, "{} bytes", folder.len());
                 assert!(folder.starts_with(&stem.chars().take(3).collect::<String>()));
-                assert!(folder.ends_with(".cap"), "{folder}");
+                assert!(folder.ends_with(".vexil"), "{folder}");
             }
-            assert!(second.to_str().unwrap().ends_with(" (1).cap"));
+            assert!(second.to_str().unwrap().ends_with(" (1).vexil"));
         }
 
         std::fs::remove_dir_all(&dir).ok();
@@ -3010,7 +3013,7 @@ mod tests {
         ] {
             assert_eq!(
                 unique_project_path(&dir, name).unwrap(),
-                dir.join(format!("{name}.cap"))
+                dir.join(format!("{name}.vexil"))
             );
         }
         std::fs::remove_dir_all(&dir).ok();

@@ -19,12 +19,13 @@
 		<dict>
 			<key>CFBundleTypeExtensions</key>
 			<array>
+				<string>vexil</string>
 				<string>cap</string>
 			</array>
 			<key>CFBundleTypeIconFile</key>
 			<string>icon.icns</string>
 			<key>CFBundleTypeName</key>
-			<string>Cap Recording</string>
+			<string>Vexil Recording</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -56,12 +57,12 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Edit in Cap</string>
+				<string>Edit in Vexil</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>editImageInCap</string>
 			<key>NSPortName</key>
-			<string>Cap</string>
+			<string>Vexil</string>
 			<key>NSRequiredContext</key>
 			<dict/>
 			<key>NSSendFileTypes</key>
@@ -78,12 +79,12 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Pin with Cap</string>
+				<string>Pin with Vexil</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>pinImageWithCap</string>
 			<key>NSPortName</key>
-			<string>Cap</string>
+			<string>Vexil</string>
 			<key>NSRequiredContext</key>
 			<dict/>
 			<key>NSSendFileTypes</key>
@@ -98,17 +99,17 @@
 		</dict>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Cap uses your camera to record you in your Caps</string>
+	<string>Vexil uses your camera to record you in your Caps</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Cap uses your microphone to record you in your Caps</string>
+	<string>Vexil uses your microphone to record you in your Caps</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Cap records your computer's audio output during meetings so everyone in the call is transcribed</string>
+	<string>Vexil records your computer's audio output during meetings so everyone in the call is transcribed</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Cap shows your upcoming meetings so it can offer to take notes</string>
+	<string>Vexil shows your upcoming meetings so it can offer to take notes</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Cap shows your upcoming meetings so it can offer to take notes</string>
+	<string>Vexil shows your upcoming meetings so it can offer to take notes</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Cap captures your screen as part of recording your Caps</string>
+	<string>Vexil captures your screen as part of recording your Caps</string>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 </dict>

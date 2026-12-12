@@ -10,15 +10,14 @@ save = "保存"
 yes = "はい"
 
 [menu.app]
-about = "Capについて"
-hide = "Capを非表示"
+about = "Vexilについて"
+hide = "Vexilを非表示"
 hide_others = "ほかを非表示"
-quit = "Capを終了"
+quit = "Vexilを終了"
 services = "サービス"
 
 [menu.about]
 licensed = "AGPL-3.0ライセンス"
-website = "ウェブサイト"
 commit = "コミット"
 version = "バージョン {version}"
 
@@ -88,8 +87,8 @@ delete_recording_confirm = "この録画を削除してもよろしいですか�
 
 [main.recovery.error]
 nothing_saved = "この録画が停止する前に保存されたビデオがないため、復元できるものはありません。ファイルは引き続き {path} にあります。"
-rebuild_failed = "Cap はこの録画を再構築できませんでした ({error})。何も削除されていません。元のファイルは {path} にあります。"
-still_recording = "別のCapプロセスがまだこれを録画しています。その録画が終わってから、もう一度お試しください。"
+rebuild_failed = "Vexil はこの録画を再構築できませんでした ({error})。何も削除されていません。元のファイルは {path} にあります。"
+still_recording = "別のVexilプロセスがまだこれを録画しています。その録画が終わってから、もう一度お試しください。"
 storage = "この録画を復元するための空き容量が不足しています ({error})。空き容量を確保してから、もう一度「復元」を押してください。何も削除されていません。ファイルは {path} にあります。"
 
 [controls.stop]
@@ -114,7 +113,7 @@ editor_changed = "削除の確認中にエディタが変更されました。�
 editor_closed = "エディタはすでに閉じられています。録画は削除されていません。"
 failed = "録画を削除できませんでした：{error}"
 failed_title = "録画を削除できませんでした"
-finishing_body = "Capは録画のクリーンアップが終わるのを待ってから、この削除を完了します。"
+finishing_body = "Vexilは録画のクリーンアップが終わるのを待ってから、この削除を完了します。"
 finishing_title = "削除はまだ完了していません"
 in_use = "この録画はまだ使用中です。アップロードを完了またはキャンセルしてから、もう一度お試しください：{error}"
 open_in_editor = "この録画はエディタで開かれています。エディタを閉じてから、もう一度お試しください。"
@@ -129,7 +128,7 @@ export_filter = "書き出し"
 failed = "ファイルダイアログを完了できませんでした：{error}"
 images_filter = "画像"
 unavailable_title = "ファイルダイアログを使用できません"
-unconfirmed = "Capはファイルダイアログが閉じたことを確認できませんでした。残っているファイルダイアログを閉じ、Capを再起動してからもう一度お試しください。"
+unconfirmed = "Vexilはファイルダイアログが閉じたことを確認できませんでした。残っているファイルダイアログを閉じ、Vexilを再起動してからもう一度お試しください。"
 
 [dialog.saving]
 in_background = "録画はまだ保存中です。完了するとライブラリに表示されます。新しい録画をすぐに開始できます。"
@@ -475,7 +474,7 @@ remove_default = "デフォルトを解除"
 rename = "名前を変更"
 rename_title = "スタイルプリセット名を変更"
 save = "スタイルをプリセットとして保存"
-save_failed = "プリセットを保存できませんでした。Capが設定ファイルに書き込めません。"
+save_failed = "プリセットを保存できませんでした。Vexilが設定ファイルに書き込めません。"
 set_default = "デフォルトに設定"
 tooltip = "スタイルプリセット"
 update = "現在のスタイルで更新"
@@ -566,7 +565,7 @@ title = "タイトル"
 typewriter = "タイプライター"
 
 [editor.panel.text_preset.sample]
-caption = "Capで録画"
+caption = "Vexilで録画"
 cinematic = "第一章"
 gradient = "美しいテキスト"
 headline = "もっと速くリリース"
@@ -577,7 +576,7 @@ name_tag = "Richie · 創業者"
 neon = "グローアップ"
 quote = "「軽やかに感じさせて」"
 sticker = "ドーン！"
-title = "Capのご紹介"
+title = "Vexilのご紹介"
 typewriter = "タイプ中…"
 
 [editor.panel.text_segment]
@@ -834,7 +833,7 @@ title = "クリップ"
 
 [editor.clips.error]
 audio_only_mix = "音声のみのプロジェクトには動画を追加できません"
-unreadable_audio = "Cap はこのクリップの音声を読み込めませんでした"
+unreadable_audio = "Vexil はこのクリップの音声を読み込めませんでした"
 blank_source = "このプロジェクトにはクリップとして追加できる録画がありません"
 cancelled = "読み込みをキャンセルしました"
 cannot_decode = "動画{path}をデコードできません：{error}"
@@ -844,11 +843,11 @@ instant_target = "Instantモードの録画は編集できません"
 into_itself = "録画をそれ自体に読み込むことはできません"
 missing_video = "動画ファイルがありません：{path}"
 no_duration = "読み込んだ動画に有効な長さがありません"
-not_a_project = "Capのプロジェクトフォルダを選択してください"
-source_empty = "読み込み元のCapプロジェクトに録画セグメントがありません"
-source_failed = "読み込み元のCapプロジェクトでエラーが発生しました：{error}"
-source_recording = "読み込み元のCapプロジェクトはまだ録画中です"
-source_unimportable = "読み込み元のCapプロジェクトに読み込める録画セグメントがありません"
+not_a_project = "Vexilのプロジェクトフォルダを選択してください"
+source_empty = "読み込み元のVexilプロジェクトに録画セグメントがありません"
+source_failed = "読み込み元のVexilプロジェクトでエラーが発生しました：{error}"
+source_recording = "読み込み元のVexilプロジェクトはまだ録画中です"
+source_unimportable = "読み込み元のVexilプロジェクトに読み込める録画セグメントがありません"
 unfinished_target = "クリップを読み込む前に、この録画を完了するか復元してください"
 unsupported_video = "対応していない動画ファイルです：{path}"
 
@@ -1114,11 +1113,11 @@ generate = "字幕を生成"
 generate_failed = "字幕を生成できませんでした：{reason}"
 generating = "生成中..."
 highlight_color = "ハイライトの色"
-highlight_note = "これはCapの字幕機能の最初のバージョンです。話している単語のハイライトは、状況によって不正確になる場合があります。修正に取り組んでおり、今後のバージョンで公開する予定です。"
+highlight_note = "これはVexilの字幕機能の最初のバージョンです。話している単語のハイライトは、状況によって不正確になる場合があります。修正に取り組んでおり、今後のバージョンで公開する予定です。"
 highlight_style = "ハイライトのスタイル"
 horizontal_position = "水平位置"
 intel_unavailable = "Intel搭載のMacではParakeetの字幕モデルを利用できません。Whisperモデルは引き続き利用できます。"
-keep_open = "モデルのダウンロード中はCapを開いたままにしてください。エディタを再読み込みしても自動的に再接続されます。"
+keep_open = "モデルのダウンロード中はVexilを開いたままにしてください。エディタを再読み込みしても自動的に再接続されます。"
 language_label = "言語"
 model_downloaded = "{model}モデルをダウンロード済み"
 model_label = "モデル"
@@ -1305,7 +1304,7 @@ top_left = "左上"
 top_right = "右上"
 
 [editor.tabs.sync]
-auto_description = "Capは音声を動画と同期させるため、これらのオフセットを自動で計算しました。まだずれて聞こえる場合は調整してください。"
+auto_description = "Vexilは音声を動画と同期させるため、これらのオフセットを自動で計算しました。まだずれて聞こえる場合は調整してください。"
 auto_synced = "自動同期済み"
 camera = "カメラのオフセット"
 clip = "クリップ{number}"
@@ -1833,29 +1832,29 @@ zoom_all = { other = "{count}個すべてを選択中" }
 zoom_some = { other = "{total}個中{count}個を選択中" }
 
 [dialog.quit]
-canceled = "終了をキャンセルしました：{error}。録画を完了または復元できるよう、Capは開いたままになります。"
+canceled = "終了をキャンセルしました：{error}。録画を完了または復元できるよう、Vexilは開いたままになります。"
 files_kept = "これまでに録画した内容はすべて録画のフォルダに残ります。"
-keep_open = "Cap を開いたままにする"
-pending = "録画の停止処理がまだ終わっていないため、終了をキャンセルしました。Capは開いたままになります。「停止」が使えるようになったら停止してから、もう一度終了してください。"
+keep_open = "Vexil を開いたままにする"
+pending = "録画の停止処理がまだ終わっていないため、終了をキャンセルしました。Vexilは開いたままになります。「停止」が使えるようになったら停止してから、もう一度終了してください。"
 quit_anyway = "それでも終了"
-still_open = "Capはまだ開いています"
-unconfirmed = "録画の停止を確認できなかったため、終了をキャンセルしました。Capは開いたままになります。「停止」を使ってから、もう一度終了してください。"
+still_open = "Vexilはまだ開いています"
+unconfirmed = "録画の停止を確認できなかったため、終了をキャンセルしました。Vexilは開いたままになります。「停止」を使ってから、もう一度終了してください。"
 
 [dialog.startup]
 failed = "{error}\n\n詳細は{folder}に保存されました。"
-failed_title = "Capを起動できませんでした"
+failed_title = "Vexilを起動できませんでした"
 quit_and_reopen = "終了して再度開く"
-unresponsive = "Capはすでに起動していますが、応答していません。そのCapを終了して、もう一度開きますか？"
-unresponsive_title = "Capが応答していません"
+unresponsive = "Vexilはすでに起動していますが、応答していません。そのVexilを終了して、もう一度開きますか？"
+unresponsive_title = "Vexilが応答していません"
 
 [message.recording]
 stop_task_failed_plain = "停止タスクが失敗しました。"
 finalization_no_result = "録画の仕上げが結果を返さずに終了しました。ファイルは保持されています。"
 then_use_stop_if_unsafe = "{error}。録画を安全に続けられない場合は、停止を使ってください。"
-low_storage_preserved = "ストレージの空き容量が不足しています。録画ファイルは{path}に保持されています。空き容量を確保してから、Capで録画を復元してください。"
+low_storage_preserved = "ストレージの空き容量が不足しています。録画ファイルは{path}に保持されています。空き容量を確保してから、Vexilで録画を復元してください。"
 
 [message.permission]
-unavailable = "{permission}へのアクセスを利用できません。「システム設定」>「プライバシーとセキュリティ」>「{permission}」でCapを許可してから、デバイスをもう一度選択してください。"
+unavailable = "{permission}へのアクセスを利用できません。「システム設定」>「プライバシーとセキュリティ」>「{permission}」でVexilを許可してから、デバイスをもう一度選択してください。"
 
 [message.upload]
 offline = "オフライン"
@@ -1868,10 +1867,10 @@ area_display_mismatch = "画面共有のダイアログで、録画範囲と同�
 no_system_audio_source = "システム音声を録音するためのサウンド出力が見つかりませんでした。システム音声をオフにするか、サウンド設定を確認してから、もう一度お試しください。"
 pactl_missing = "Linuxでシステム音声を録音するには、モニターソースを見つけるために`pactl`が必要ですが、PATHに見つかりませんでした。`apt install pulseaudio-utils`、`dnf install pulseaudio-utils`、または`pacman -S libpulse`でインストールしてから、もう一度お試しください。使用できる入力デバイス：{devices}。"
 system_audio_unreachable = "Linuxのシステム音声が出力モニターに接続できませんでした"
-update_arch = "ArchのパッケージマネージャーでCapをアップデートするか、cap.so/downloadから最新のArchパッケージをインストールしてください。"
-update_extracted_appimage = "自動アップデートを使うには、元のCap AppImageを起動してください。展開したAppImageは自身をアップデートできません。"
-update_rpm = "RPMのパッケージマネージャーでCapをアップデートするか、cap.so/downloadから最新のRPMをインストールしてください。"
-update_unknown_install = "このCapのインストールでは自動アップデートを使用できません。パッケージマネージャーまたはcap.so/downloadからアップデートしてください。"
+update_arch = "ArchのパッケージマネージャーでVexilをアップデートするか、cap.so/downloadから最新のArchパッケージをインストールしてください。"
+update_extracted_appimage = "自動アップデートを使うには、元のVexil AppImageを起動してください。展開したAppImageは自身をアップデートできません。"
+update_rpm = "RPMのパッケージマネージャーでVexilをアップデートするか、cap.so/downloadから最新のRPMをインストールしてください。"
+update_unknown_install = "このVexilのインストールでは自動アップデートを使用できません。パッケージマネージャーまたはcap.so/downloadからアップデートしてください。"
 
 [screenshot_output.preset]
 gradient = "グラデーション{number}"
@@ -1887,7 +1886,7 @@ title = "ナレーション"
 busy = "録音や読み込みを終えてからナレーションを開始してください。"
 play_audio = "録音中にプロジェクトの音声を再生"
 system_default = "システムのデフォルト"
-permission = "システム設定で Cap にマイクの使用を許可してください。"
+permission = "システム設定で Vexil にマイクの使用を許可してください。"
 failed = "ナレーションを保存できませんでした。マイクとディスクの空き容量を確認してください。"
 starting = "準備中…"
 discard = "破棄"

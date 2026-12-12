@@ -2,7 +2,7 @@
 //! 0.6.0 and earlier (the Tauri app, still downloadable and able to open the
 //! same data after a downgrade).
 //!
-//! Two files, both inside `so.cap.desktop`'s app-data dir:
+//! Two files, both inside the app-data dir:
 //!
 //! - `gpui-state.json` -- ours. The Tauri app kept the camera window's chrome
 //!   state in the webview's `localStorage` (`cameraWindowState`); there is no
@@ -131,11 +131,11 @@ pub struct ExportPrefs {
 
 pub(crate) use cap_cli_install::app_data_override;
 
-/// `so.cap.desktop`'s app-data dir -- where both stores live.
+/// The app-data dir -- where both stores live.
 ///
-/// The identifier every Cap release has used (`so.cap.desktop`), resolved
-/// the way each OS's app-data convention spells it, so recordings and
-/// settings from 0.6.0 and earlier are found where those builds left them.
+/// The Vexil identifier, resolved
+/// the way each OS's app-data convention spells it; `branding` moves a
+/// Cap profile left under `so.cap.desktop` here on first launch.
 pub fn app_data_dir() -> PathBuf {
     if let Some(dir) = app_data_override() {
         return dir;
@@ -149,14 +149,15 @@ pub fn app_data_dir() -> PathBuf {
     #[cfg(target_os = "macos")]
     {
         PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))
-            .join("Library/Application Support/so.cap.desktop")
+            .join("Library/Application Support")
+            .join(crate::branding::IDENTIFIER)
     }
     #[cfg(target_os = "windows")]
     {
         std::env::var_os("APPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("so.cap.desktop")
+            .join(crate::branding::IDENTIFIER)
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
@@ -166,7 +167,7 @@ pub fn app_data_dir() -> PathBuf {
                 PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()))
                     .join(".local/share")
             });
-        base.join("so.cap.desktop")
+        base.join(crate::branding::IDENTIFIER)
     }
 }
 
@@ -876,7 +877,7 @@ impl WindowExclusion {
         let exclusion = Self {
             bundle_identifier: opt_string_at(map, "bundleIdentifier"),
             owner_name: opt_string_at(map, "ownerName"),
-            window_title: opt_string_at(map, "windowTitle"),
+            window_title: opt_string_at(map, "windowTitle").map(current_window_title),
         };
         (exclusion != Self::default()).then_some(exclusion)
     }
@@ -885,16 +886,25 @@ impl WindowExclusion {
 /// `DEFAULT_EXCLUDED_WINDOW_TITLES` in `general_settings.rs`, which is what
 /// the page's Reset button asks the backend for.
 pub const DEFAULT_EXCLUDED_WINDOW_TITLES: &[&str] = &[
-    "Cap",
-    "Cap Settings",
-    "Cap Recording Controls",
-    "Cap Camera",
-    "Cap Window Capture Occluder",
-    "Cap Capture Area",
-    "Cap Mode Selection",
-    "Cap Recordings Overlay",
-    "Cap Teleprompter",
+    "Vexil",
+    "Vexil Settings",
+    "Vexil Recording Controls",
+    "Vexil Camera",
+    "Vexil Window Capture Occluder",
+    "Vexil Capture Area",
+    "Vexil Mode Selection",
+    "Vexil Recordings Overlay",
+    "Vexil Teleprompter",
 ];
+
+/// Rules saved by Cap name its windows by their old titles.
+fn current_window_title(title: String) -> String {
+    title
+        .strip_prefix("Cap")
+        .map(|rest| format!("{}{rest}", crate::branding::PRODUCT_NAME))
+        .filter(|renamed| DEFAULT_EXCLUDED_WINDOW_TITLES.contains(&renamed.as_str()))
+        .unwrap_or(title)
+}
 
 pub fn default_excluded_windows() -> Vec<WindowExclusion> {
     DEFAULT_EXCLUDED_WINDOW_TITLES
@@ -1957,7 +1967,7 @@ mod tests {
             absent
                 .excluded_windows
                 .iter()
-                .any(|e| e.window_title.as_deref() == Some("Cap Camera"))
+                .any(|e| e.window_title.as_deref() == Some("Vexil Camera"))
         );
 
         let mut general = Map::new();

@@ -86,20 +86,20 @@ struct StartLog: Codable, Equatable {
 			throw Refusal("Cannot verify session history")
 		}
 		let lines = text.split(separator: "\n", omittingEmptySubsequences: false).dropLast()
-		let starts = lines.filter { $0.contains(" cap_gpui::session: recording started ") }
-		let queued = lines.filter { $0.hasSuffix(" cap_gpui::deeplink: queueing deep link action") }
+		let starts = lines.filter { $0.contains(" Vexil::session: recording started ") }
+		let queued = lines.filter { $0.hasSuffix(" Vexil::deeplink: queueing deep link action") }
 		guard !lines.contains(where: {
-			$0.contains(" cap_gpui::session: recording failed to start")
-				|| $0.contains(" cap_gpui::session: recording start task died")
-				|| $0.contains(" cap_gpui::session: recording finished")
-				|| $0.contains(" cap_gpui::session: Studio capture stopped;")
-				|| $0.contains(" cap_gpui::session: recording pipeline failed")
-				|| $0.contains(" cap_gpui::deeplink: failed to handle deep link action")
+			$0.contains(" Vexil::session: recording failed to start")
+				|| $0.contains(" Vexil::session: recording start task died")
+				|| $0.contains(" Vexil::session: recording finished")
+				|| $0.contains(" Vexil::session: Studio capture stopped;")
+				|| $0.contains(" Vexil::session: recording pipeline failed")
+				|| $0.contains(" Vexil::deeplink: failed to handle deep link action")
 		}), starts.count <= 1, !acquiring || queued.count <= 1 else {
 			throw Refusal("Conflicting recording activity")
 		}
 		guard let start = starts.first else { return false }
-		guard start.hasSuffix(" cap_gpui::session: recording started dir=" + project),
+		guard start.hasSuffix(" Vexil::session: recording started dir=" + project),
 			let request = queued.first, request.startIndex < start.startIndex else {
 			throw Refusal("Start was not followed by this project's activation")
 		}
@@ -148,8 +148,8 @@ struct Library {
 		}
 		let locks = paths.filter { $0.contains("/.recording-locks/") }
 		let logs = paths.filter {
-			$0.contains("/cap-gpui.log.") &&
-				$0.range(of: #"/cap-gpui\.log\.\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
+			$0.contains("/vexil.log.") &&
+				$0.range(of: #"/vexil\.log\.\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
 		}
 		guard locks.count <= 1, logs.count == 1 else { throw Refusal("Ambiguous Cap recording locks or logs") }
 		return try (locks.first.map { try FileIdentity($0, type: S_IFREG) }, FileIdentity(logs[0], type: S_IFREG))

@@ -22,12 +22,12 @@ expect() { # expect <want> <name> <file>...
 }
 
 esc=$'\e'
-printf '%s\n' "2026-12-08T17:18:50.224219Z  INFO cap_gpui: main window opened" \
-  "2026-12-08T17:18:50.224219Z ERROR cap_gpui::crash_capture: the previous Cap session ended without a clean quit previous=pid=7 started=2026-12-08T17:18:33.586Z version=0.7.0" \
+printf '%s\n' "2026-12-08T17:18:50.224219Z  INFO Vexil: main window opened" \
+  "2026-12-08T17:18:50.224219Z ERROR Vexil::crash_capture: the previous Cap session ended without a clean quit previous=pid=7 started=2026-12-08T17:18:33.586Z version=0.7.0" \
   >"$dir/clean.log"
-printf '%s\n' "2026-12-08T17:18:51.000000Z ERROR cap_gpui::crash_capture: panic thread=main location=gpui_wgpu/src/wgpu_atlas.rs:108:36 message=texture must exist" \
+printf '%s\n' "2026-12-08T17:18:51.000000Z ERROR Vexil::crash_capture: panic thread=main location=gpui_wgpu/src/wgpu_atlas.rs:108:36 message=texture must exist" \
   >"$dir/plain.log"
-printf '%s\n' "${esc}[2m2026-12-08T17:18:51.000000Z${esc}[0m ${esc}[31mERROR${esc}[0m ${esc}[2mcap_gpui::crash_capture${esc}[0m${esc}[2m:${esc}[0m panic ${esc}[3mthread${esc}[0m${esc}[2m=${esc}[0mmain ${esc}[3mlocation${esc}[0m${esc}[2m=${esc}[0mx.rs:1:1" \
+printf '%s\n' "${esc}[2m2026-12-08T17:18:51.000000Z${esc}[0m ${esc}[31mERROR${esc}[0m ${esc}[2mVexil::crash_capture${esc}[0m${esc}[2m:${esc}[0m panic ${esc}[3mthread${esc}[0m${esc}[2m=${esc}[0mmain ${esc}[3mlocation${esc}[0m${esc}[2m=${esc}[0mx.rs:1:1" \
   >"$dir/coloured.log"
 printf '%s\n' "2026-12-08T17:18:51.000Z panic thread=main at gpui_wgpu/src/wgpu_atlas.rs:108:36: texture must exist" \
   "   0: std::backtrace::Backtrace::force_capture" \
@@ -42,13 +42,13 @@ printf '%s\n' "fatal runtime error: Rust cannot catch foreign exceptions" >"$dir
 # A log directory: a rotated crash record and the stderr file, both reached
 # through the directory alone.
 mkdir -p "$dir/logs-rotated" "$dir/logs-stderr" "$dir/logs-clean"
-cp "$dir/clean.crashes" "$dir/logs-rotated/cap-gpui.log.crashes"
-cp "$dir/panic.crashes" "$dir/logs-rotated/cap-gpui.log.crashes-previous"
-cp "$dir/clean.crashes" "$dir/logs-stderr/cap-gpui.log.crashes"
-cp "$dir/alloc.stderr" "$dir/logs-stderr/cap-gpui.log.stderr-previous"
-cp "$dir/clean.crashes" "$dir/logs-clean/cap-gpui.log.crashes"
-cp "$dir/clean.log" "$dir/logs-clean/cap-gpui.log.2026-12-08"
-printf '%s\n' "MESA: warning: Driver does not support the 0xa7a0 PCI ID." >"$dir/logs-clean/cap-gpui.log.stderr"
+cp "$dir/clean.crashes" "$dir/logs-rotated/vexil.log.crashes"
+cp "$dir/panic.crashes" "$dir/logs-rotated/vexil.log.crashes-previous"
+cp "$dir/clean.crashes" "$dir/logs-stderr/vexil.log.crashes"
+cp "$dir/alloc.stderr" "$dir/logs-stderr/vexil.log.stderr-previous"
+cp "$dir/clean.crashes" "$dir/logs-clean/vexil.log.crashes"
+cp "$dir/clean.log" "$dir/logs-clean/vexil.log.2026-12-08"
+printf '%s\n' "MESA: warning: Driver does not support the 0xa7a0 PCI ID." >"$dir/logs-clean/vexil.log.stderr"
 
 expect 0 "a clean log and an unclean quit" "$dir/clean.log" "$dir/clean.crashes"
 expect 0 "files that do not exist" "$dir/missing.log" "$dir/missing.crashes"
@@ -78,7 +78,7 @@ fi
 # what each workflow step and check-results.sh require.
 mkdir -p "$dir/step/profile/logs"
 cp "$dir/clean.log" "$dir/step/cap.log"
-cp "$dir/panic.crashes" "$dir/step/profile/logs/cap-gpui.log.crashes"
+cp "$dir/panic.crashes" "$dir/step/profile/logs/vexil.log.crashes"
 printf '%s\n' attempt1_started=yes attempt1_finished=yes attempt1_restored=yes cap_alive=yes blocked=0 \
   restoration_unconfirmed=0 preflight_failed=0 pipeline_failed=0 \
   "panics=$(cap_panics "$dir/step"/*.log "$dir/step/profile/logs")" >"$dir/step/result.txt"

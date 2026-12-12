@@ -19,7 +19,7 @@ const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const patchDirectory = "apps/desktop-gpui/patches";
 
 test("GPUI patches remain applicable after a Windows-style Git checkout", (t) => {
-	const fixture = mkdtempSync(path.join(tmpdir(), "cap-gpui-patch-checkout-"));
+	const fixture = mkdtempSync(path.join(tmpdir(), "Vexil-patch-checkout-"));
 	t.after(() => rmSync(fixture, { recursive: true, force: true }));
 	const emptyConfig = path.join(fixture, "empty.gitconfig");
 	writeFileSync(emptyConfig, "");
@@ -79,7 +79,7 @@ test("GPUI patches remain applicable after a Windows-style Git checkout", (t) =>
 });
 
 test("dependency verification handles overlapping patches without changing the checkout", async (t) => {
-	const fixture = mkdtempSync(path.join(tmpdir(), "cap-gpui-patch-stack-"));
+	const fixture = mkdtempSync(path.join(tmpdir(), "Vexil-patch-stack-"));
 	t.after(() => rmSync(fixture, { recursive: true, force: true }));
 	const emptyConfig = path.join(fixture, "empty.gitconfig");
 	writeFileSync(emptyConfig, "");

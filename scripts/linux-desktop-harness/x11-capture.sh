@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: x11-capture.sh <cap-gpui> <ffmpeg lib dir> <out-dir>
+# Usage: x11-capture.sh <Vexil> <ffmpeg lib dir> <out-dir>
 set -uo pipefail
 . "$(dirname "$0")/../lib/cap-profile.sh"
 for tool in Xvfb xdotool xmessage pulseaudio pactl paplay ffmpeg; do

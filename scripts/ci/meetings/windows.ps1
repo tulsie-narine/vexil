@@ -1,4 +1,4 @@
-# windows.ps1 -Bin <cap-gpui.exe> -Work <dir>: scripted meetings through the real app on Windows.
+# windows.ps1 -Bin <Vexil.exe> -Work <dir>: scripted meetings through the real app on Windows.
 #
 # Needs a signed-in desktop session (the hosted runner has one) and the VB-Audio virtual cable
 # (setup_audio.ps1): its "Speakers" are the default output, which the app records as computer audio
@@ -135,7 +135,7 @@ function Meeting($Case, $Engine, $Ask) {
   for ($i = 0; $i -lt 50; $i++) { if (Test-NetConnection 127.0.0.1 -Port 8899 -InformationLevel Quiet -WarningAction SilentlyContinue) { break }; Start-Sleep -Milliseconds 200 }
   $secs = $dur + 12; $linger = 70
   $env:CAP_GPUI_APP_DATA_DIR = "$R\data"; $env:CAP_GPUI_LOG_DIR = "$R\logs"; $env:CAP_GPUI_NO_TRAY = '1'
-  $env:RUST_LOG = 'warn,cap_gpui=info,cap_meetings=info'; $env:CAP_GPUI_DOCS_OPEN = 'live'
+  $env:RUST_LOG = 'warn,Vexil=info,cap_meetings=info'; $env:CAP_GPUI_DOCS_OPEN = 'live'
   $env:CAP_GPUI_AUTO_MEETING = "$secs"; $env:CAP_GPUI_AUTO_MEETING_LINGER = "$linger"
   $env:CAP_GPUI_AUTO_MEETING_OUT = "$R\summary.json"; $env:CAP_GPUI_AUTO_MEETING_MIC_SCRIPT = "$R\mic_script.txt"
   $env:CAP_GPUI_AUTO_MEETING_MARKS = "$R\marks.txt"
@@ -143,7 +143,7 @@ function Meeting($Case, $Engine, $Ask) {
   $env:CAP_GPUI_AUTO_MEETING_STOP_FILE = "$R\page_started.log"
   New-Item -ItemType Directory -Force "$R\logs" | Out-Null
   $p = Start-Process -PassThru -FilePath $Bin -RedirectStandardOutput "$R\app.out" -RedirectStandardError "$R\app.err"
-  $log = "$R\logs\cap-gpui.log*"
+  $log = "$R\logs\vexil.log*"
   for ($i = 0; $i -lt 900; $i++) { if (Select-String -Quiet -Path $log -Pattern 'CAP_GPUI_AUTO_MEETING: recording' -ErrorAction SilentlyContinue) { break }; if ($p.HasExited) { break }; Start-Sleep -Milliseconds 100 }
   $server = CallPage $R ((Epoch) + 5000)
   Start-Sleep -Seconds ([int]($dur / 2)); Shot "$R\shots\recording.png"

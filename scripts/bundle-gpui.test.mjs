@@ -38,21 +38,21 @@ test("targets map to their packaging platform and main binary", () => {
 	assert.equal(targetPlatform("x86_64-pc-windows-msvc"), "win32");
 	assert.equal(targetPlatform("x86_64-unknown-linux-gnu"), "linux");
 	assert.equal(targetPlatform("wasm32-unknown-unknown"), null);
-	assert.equal(mainBinaryName("x86_64-pc-windows-msvc"), "Cap.exe");
-	assert.equal(mainBinaryName("aarch64-apple-darwin"), "Cap");
+	assert.equal(mainBinaryName("x86_64-pc-windows-msvc"), "Vexil.exe");
+	assert.equal(mainBinaryName("aarch64-apple-darwin"), "Vexil");
 	assert.equal(
 		gpuiBinaryPath("x86_64-pc-windows-msvc"),
 		path.join(
 			gpuiDirectory,
-			"target/x86_64-pc-windows-msvc/release/cap-gpui.exe",
+			"target/x86_64-pc-windows-msvc/release/Vexil.exe",
 		),
 	);
 });
 
 test("the GPUI app keeps the identity every existing install updates into", () => {
-	assert.equal(gpuiConfig.productName, "Cap");
-	assert.equal(gpuiConfig.mainBinaryName, "Cap");
-	assert.equal(gpuiConfig.identifier, "so.cap.desktop");
+	assert.equal(gpuiConfig.productName, "Vexil");
+	assert.equal(gpuiConfig.mainBinaryName, "Vexil");
+	assert.equal(gpuiConfig.identifier, "com.vexil.app");
 	assert.equal(gpuiConfig.plugins.updater.pubkey, shippedUpdaterPubkey);
 	assert.deepEqual(gpuiConfig.plugins.updater.endpoints, [
 		"https://cdn.crabnebula.app/update/cap/cap/{{target}}/{{current_version}}",
@@ -68,7 +68,7 @@ test("the GPUI app keeps the identity every existing install updates into", () =
 		),
 	);
 	assert.deepEqual(gpuiConfig.plugins["deep-link"], {
-		desktop: { schemes: ["cap-desktop"] },
+		desktop: { schemes: ["vexil"] },
 	});
 	assert.equal(gpuiConfig.bundle.createUpdaterArtifacts, true);
 });

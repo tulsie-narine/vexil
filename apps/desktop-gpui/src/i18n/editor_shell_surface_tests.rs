@@ -119,7 +119,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         ),
         (
             tr::editor::voiceover::storage_failed(),
-            "Cap couldn’t write the voiceover. Check the project folder and free disk space.",
+            "Vexil couldn’t write the voiceover. Check the project folder and free disk space.",
         ),
         (
             tr::editor::voiceover::storage_stopped(),
@@ -127,7 +127,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         ),
         (
             tr::editor::voiceover::recovery(),
-            "Cap couldn’t finish saving the voiceover. The recovery file may be incomplete.",
+            "Vexil couldn’t finish saving the voiceover. The recovery file may be incomplete.",
         ),
         (tr::editor::voiceover::title(), "Voiceover"),
         (
@@ -145,7 +145,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         (tr::editor::voiceover::system_default(), "System default"),
         (
             tr::editor::voiceover::permission(),
-            "Allow Cap to use your microphone in System Settings.",
+            "Allow Vexil to use your microphone in System Settings.",
         ),
         (
             tr::editor::voiceover::failed(),
@@ -230,7 +230,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         ),
         (
             tr::editor::clips::error::unreadable_audio(),
-            "Cap couldn’t read the audio for this clip",
+            "Vexil couldn’t read the audio for this clip",
         ),
         (
             tr::editor::clips::error::blank_source(),
@@ -242,19 +242,19 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         ),
         (
             tr::editor::clips::error::not_a_project(),
-            "Select a Cap project folder",
+            "Select a Vexil project folder",
         ),
         (
             tr::editor::clips::error::source_empty(),
-            "Source Cap project has no recording segments",
+            "Source Vexil project has no recording segments",
         ),
         (
             tr::editor::clips::error::source_recording(),
-            "Source Cap project is still recording",
+            "Source Vexil project is still recording",
         ),
         (
             tr::editor::clips::error::source_unimportable(),
-            "Source Cap project has no importable recording segments",
+            "Source Vexil project has no importable recording segments",
         ),
         (
             tr::editor::clips::error::unfinished_target(),
@@ -646,7 +646,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         ),
         (
             tr::editor::tabs::captions::highlight_note(),
-            "This is the first version of captions in Cap. Active word highlighting may be inaccurate in some situations. We're working on a fix for this and it will be released in upcoming versions.",
+            "This is the first version of captions in Vexil. Active word highlighting may be inaccurate in some situations. We're working on a fix for this and it will be released in upcoming versions.",
         ),
         (
             tr::editor::tabs::captions::highlight_style(),
@@ -662,7 +662,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         ),
         (
             tr::editor::tabs::captions::keep_open(),
-            "Keep Cap open while the model downloads. Editor reloads will reconnect automatically.",
+            "Keep Vexil open while the model downloads. Editor reloads will reconnect automatically.",
         ),
         (tr::editor::tabs::captions::language::ar(), "Arabic"),
         (tr::editor::tabs::captions::language::auto(), "Auto detect"),
@@ -946,7 +946,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         (tr::editor::tabs::position::top_right(), "Top right"),
         (
             tr::editor::tabs::sync::auto_description(),
-            "Cap calculated these offsets automatically to keep audio in sync with the video. Adjust them if anything still sounds off.",
+            "Vexil calculated these offsets automatically to keep audio in sync with the video. Adjust them if anything still sounds off.",
         ),
         (tr::editor::tabs::sync::auto_synced(), "Auto-synced"),
         (tr::editor::tabs::sync::camera(), "Camera offset"),
@@ -1943,7 +1943,7 @@ fn derived_track_copy_matches_the_sentences_it_replaced() {
 fn editor_shell_messages_format_like_the_code_they_replaced() {
     let error = "disk full".to_string();
     let path = std::path::Path::new("/tmp/Demo.cap");
-    let message = "Source Cap project is still recording".to_string();
+    let message = "Source Vexil project is still recording".to_string();
 
     for seconds in [0.25, 0.5, 1.0] {
         assert_eq!(
@@ -1992,7 +1992,7 @@ fn editor_shell_messages_format_like_the_code_they_replaced() {
     );
     assert_eq!(
         tr::editor::clips::error::source_failed(&error),
-        format!("Source Cap project failed: {error}")
+        format!("Source Vexil project failed: {error}")
     );
     assert_eq!(
         tr::editor::clips::error::unsupported_video(path.display()),

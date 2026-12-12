@@ -7,7 +7,7 @@ set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 
 STATE_FILE="$PWD/target/dev-restore.json"
-BIN="$PWD/target/debug/cap-gpui"
+BIN="$PWD/target/debug/Vexil"
 BUILD=cargo
 
 WATCH_PATHS=(src kernels/src kernels/Cargo.toml i18n-build/src i18n-build/Cargo.toml locales assets Cargo.toml)
@@ -43,7 +43,7 @@ stop_app() {
 }
 
 start_app() {
-	CAP_GPUI_DEV_RESTORE="$STATE_FILE" RUST_LOG="${RUST_LOG:-cap_gpui=info}" "$BIN" &
+	CAP_GPUI_DEV_RESTORE="$STATE_FILE" RUST_LOG="${RUST_LOG:-Vexil=info}" "$BIN" &
 	APP_PID=$!
 	echo "[dev] app running (pid $APP_PID)"
 }

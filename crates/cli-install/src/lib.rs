@@ -49,11 +49,12 @@ pub struct CliInstallStatus {
 }
 
 pub fn app_data_override() -> Option<PathBuf> {
-    directory_override("CAP_GPUI_APP_DATA_DIR")
+    directory_override("VEXIL_APP_DATA_DIR").or_else(|| directory_override("CAP_GPUI_APP_DATA_DIR"))
 }
 
 pub fn recordings_override() -> Option<PathBuf> {
-    directory_override("CAP_GPUI_RECORDINGS_DIR")
+    directory_override("VEXIL_RECORDINGS_DIR")
+        .or_else(|| directory_override("CAP_GPUI_RECORDINGS_DIR"))
         .or_else(|| app_data_override().map(|profile| profile.join("recordings")))
 }
 

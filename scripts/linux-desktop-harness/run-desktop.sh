@@ -33,14 +33,14 @@ if [[ -n "${HARNESS_IMAGE:-}" ]]; then
 else
   docker build -q -f "$here/$dockerfile" -t "$image" "$here" >/dev/null
 fi
-# DEV_BIN=<path to a built cap-gpui> with DEV_LIBS=<its FFmpeg lib dir> runs a
+# DEV_BIN=<path to a built Vexil> with DEV_LIBS=<its FFmpeg lib dir> runs a
 # local build in place of the packaged binary (the package still provides the
 # desktop file and dependencies).
 # The profile helper every launch here uses (/harness-lib in the container).
 bash "$(dirname "$here")/lib/cap-profile-test.sh"
 dev_mounts=()
 if [[ -n "${DEV_BIN:-}" ]]; then
-  dev_mounts=(-v "$(realpath "$DEV_BIN")":/dev-bin/cap-gpui:ro -v "$(realpath "${DEV_LIBS:?set DEV_LIBS}")":/dev-libs:ro)
+  dev_mounts=(-v "$(realpath "$DEV_BIN")":/dev-bin/Vexil:ro -v "$(realpath "${DEV_LIBS:?set DEV_LIBS}")":/dev-libs:ro)
 fi
 # DOCKER_EXTRA: more `docker run` flags, e.g. `--gpus all -e
 # NVIDIA_DRIVER_CAPABILITIES=all` to hand a real GPU's userspace to the desktop.
@@ -98,7 +98,7 @@ case "$package" in
   *) [[ -n "${DEV_BIN:-}" ]] || { echo "unknown package type" >&2; exit 2; } ;;
 esac
 if [[ -n "${DEV_BIN:-}" ]]; then
-  envs+=(-e CAP_BIN=/dev-bin/cap-gpui -e LD_LIBRARY_PATH=/dev-libs)
+  envs+=(-e CAP_BIN=/dev-bin/Vexil -e LD_LIBRARY_PATH=/dev-libs)
 fi
 for kv in "$@"; do envs+=(-e "$kv"); done
 docker exec -u tester "${envs[@]}" "$name" bash "/harness/$up"

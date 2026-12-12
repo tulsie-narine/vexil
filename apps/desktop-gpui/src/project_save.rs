@@ -116,14 +116,12 @@ impl SaveAsError {
 }
 
 pub(crate) fn save_as_destination(chosen: &Path, source: &Path) -> Result<PathBuf, SaveAsError> {
-    let destination = if chosen
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("cap"))
-    {
+    let destination = if crate::branding::has_project_extension(chosen) {
         chosen.to_path_buf()
     } else {
         let mut name = chosen.as_os_str().to_owned();
-        name.push(".cap");
+        name.push(".");
+        name.push(crate::branding::PROJECT_EXTENSION);
         PathBuf::from(name)
     };
     let source = resolved_path(source);
@@ -295,7 +293,7 @@ mod tests {
         std::fs::create_dir(&source).unwrap();
         assert_eq!(
             save_as_destination(&root.path().join("Final cut"), &source),
-            Ok(root.path().join("Final cut.cap"))
+            Ok(root.path().join("Final cut.vexil"))
         );
         assert_eq!(
             save_as_destination(&root.path().join("Final.CAP"), &source),
@@ -303,14 +301,14 @@ mod tests {
         );
         assert_eq!(
             save_as_destination(&root.path().join("v1.2"), &source),
-            Ok(root.path().join("v1.2.cap"))
+            Ok(root.path().join("v1.2.vexil"))
         );
     }
 
     #[test]
     fn save_as_refuses_the_project_itself_its_inside_and_existing_bundles() {
         let root = tempfile::tempdir().unwrap();
-        let source = root.path().join("recording.cap");
+        let source = root.path().join("recording.vexil");
         std::fs::create_dir(&source).unwrap();
         assert_eq!(
             save_as_destination(&source, &source),

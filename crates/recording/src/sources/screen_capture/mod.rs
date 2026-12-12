@@ -754,7 +754,9 @@ pub fn is_listable_macos_window(
     }
 
     let is_third_party_bundle = bundle_identifier.is_some_and(|identifier| {
-        !identifier.starts_with("com.apple.") && !identifier.starts_with("so.cap.desktop")
+        !identifier.starts_with("com.apple.")
+            && !identifier.starts_with("so.cap.desktop")
+            && !identifier.starts_with("com.vexil.app")
     });
 
     if is_accessory_application {
@@ -764,7 +766,9 @@ pub fn is_listable_macos_window(
     }
 
     level == Some(MACOS_FLOATING_WINDOW_LEVEL)
-        && bundle_identifier.is_some_and(|identifier| !identifier.starts_with("so.cap.desktop"))
+        && bundle_identifier.is_some_and(|identifier| {
+            !identifier.starts_with("so.cap.desktop") && !identifier.starts_with("com.vexil.app")
+        })
 }
 
 pub fn list_windows() -> Vec<(CaptureWindow, Window)> {

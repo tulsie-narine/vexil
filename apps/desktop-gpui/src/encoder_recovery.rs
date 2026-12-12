@@ -690,7 +690,7 @@ mod process_tests {
         // The marker and crash record the reported crash left behind.
         let crashed = tempfile::tempdir().unwrap();
         std::fs::write(
-            crashed.path().join("cap-gpui.session"),
+            crashed.path().join("vexil.session"),
             format!(
                 "pid=1 started=2026-11-01T14:53:29.189Z version={} hwenc=h264_mf\n",
                 env!("CARGO_PKG_VERSION")
@@ -728,7 +728,7 @@ mod process_tests {
         // A crash in Windows itself with Media Foundation live is not blamed on it.
         let system = tempfile::tempdir().unwrap();
         std::fs::write(
-            system.path().join("cap-gpui.session"),
+            system.path().join("vexil.session"),
             format!(
                 "pid=1 started=2026-11-01T14:53:29.189Z version={} hwenc=h264_mf\n",
                 env!("CARGO_PKG_VERSION")
@@ -791,7 +791,7 @@ mod process_tests {
             logs.path(),
         );
         assert!(!died.success);
-        let marker = std::fs::read_to_string(logs.path().join("cap-gpui.session")).unwrap();
+        let marker = std::fs::read_to_string(logs.path().join("vexil.session")).unwrap();
         assert!(marker.contains(" hwenc=h264_mf"), "{marker}");
         let crash_log =
             std::fs::read_to_string(logs.path().join(crate::crash_capture::CRASH_FILE)).unwrap();
@@ -985,7 +985,7 @@ mod linux_process_tests {
         );
         report("fault in libva with h264_vaapi live", &died);
         assert!(!died.success && !died.stdout.contains("survived"));
-        let marker = std::fs::read_to_string(logs.path().join("cap-gpui.session")).unwrap();
+        let marker = std::fs::read_to_string(logs.path().join("vexil.session")).unwrap();
         assert!(marker.contains(" hwenc=h264_vaapi"), "{marker}");
         let record = crash_record(logs.path());
         println!("{record}");
@@ -1119,7 +1119,7 @@ mod linux_process_tests {
         }
         let logs = tempfile::tempdir().unwrap();
         std::fs::write(
-            logs.path().join("cap-gpui.session"),
+            logs.path().join("vexil.session"),
             format!(
                 "pid=1 started=2026-12-08T21:00:00.000Z version={} hwenc=h264_nvenc\n",
                 env!("CARGO_PKG_VERSION")

@@ -437,7 +437,7 @@ if want timer && [[ $input == yes ]]; then
       result timer_click_reached_window "$([[ $centre == "0,204,0" ]] && echo yes || echo "no ($centre)")"
       result timer_window_saw_click "$(grep -c 'target window clicked' "$out/target-window.log")"
       # Cap sends its stderr, where the protocol trace goes, to its profile.
-      trace="$profile/logs/cap-gpui.log.stderr"
+      trace="$profile/logs/vexil.log.stderr"
       cp "$trace" "$out/timer-trace.log" 2>/dev/null
       result timer_cap_pointer "buttons=$(grep -ac 'wl_pointer[@#][0-9]*\.button(' "$trace") enters=$(grep -ac 'wl_pointer[@#][0-9]*\.enter(' "$trace") leaves=$(grep -ac 'wl_pointer[@#][0-9]*\.leave(' "$trace") regions=$(grep -ac 'set_input_region(' "$trace")"
       grep -a 'wl_pointer[@#][0-9]*\.\(button\|enter\|leave\)(\|set_input_region(\|wl_region[@#][0-9]*\.add(' "$trace" | cut -c1-200 >"$out/timer-pointer.log"

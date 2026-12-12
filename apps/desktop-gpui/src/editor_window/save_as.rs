@@ -33,11 +33,11 @@ impl EditorWindow {
                     .map(|stem| stem.to_string_lossy().into_owned())
             })
             .unwrap_or_default();
-        let suggested = crate::editor_export::export_file_name(&name, "cap");
+        let suggested = crate::editor_export::export_file_name(&name, crate::branding::PROJECT_EXTENSION);
         self.saving_as = true;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let chosen = crate::platform::save_file_panel_async(&suggested, &["cap"], cx).await;
+            let chosen = crate::platform::save_file_panel_async(&suggested, &[crate::branding::PROJECT_EXTENSION], cx).await;
             let result = match chosen {
                 None => None,
                 Some(chosen) => Some(

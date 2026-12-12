@@ -14,7 +14,7 @@ Recording granted to the runner), gpu-counter (ioreg Device Utilization),
 audio-device (a real or loopback input), ffmpeg (for frame checksums).
 
 Rows run against a binaries folder from fetch_binaries.py (bin/cap,
-bin/cap-gpui) and the fixtures folder from fixtures.py.
+bin/Vexil) and the fixtures folder from fixtures.py.
 """
 
 import glob
@@ -181,7 +181,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 def app_log(logs):
     text = ""
-    for path in sorted(glob.glob(str(Path(logs) / "cap-gpui.log*"))):
+    for path in sorted(glob.glob(str(Path(logs) / "vexil.log*"))):
         if not path.endswith((".jsonl", ".session")):
             text += Path(path).read_text(errors="replace")
     return ANSI.sub("", text)
@@ -212,7 +212,7 @@ def playback_row(fixture_name, seconds=12):
         })
         result = {"finished": 0}
         with open(rep_dir / "app.out", "w") as out:
-            app = subprocess.Popen([binary(bins, "cap-gpui")], stdout=out, stderr=subprocess.STDOUT,
+            app = subprocess.Popen([binary(bins, "Vexil")], stdout=out, stderr=subprocess.STDOUT,
                                    stdin=subprocess.DEVNULL, env=env)
             play_start = play_end = None
             with measure.Sampler(app.pid, gpu=ctx.gpu_counter) as sampler:

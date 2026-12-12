@@ -44,7 +44,7 @@ verify_checkout() (
 		echo "error: $zed_dir does not contain GPUI base $base_revision" >&2
 		exit 1
 	fi
-	verification_dir="$(mktemp -d "${TMPDIR:-/tmp}/cap-gpui-verify.XXXXXX")"
+	verification_dir="$(mktemp -d "${TMPDIR:-/tmp}/Vexil-verify.XXXXXX")"
 	trap 'rm -rf -- "$verification_dir"' EXIT
 	git init --quiet "$verification_dir"
 	git -C "$zed_dir" apply --numstat -z "${patch_files[@]}" > "$verification_dir/patch-paths"
@@ -64,7 +64,7 @@ verify_checkout() (
 # Anything else (local edits, a different base) is left for verify to reject.
 update_stale_checkout() (
 	git -C "$repo_root" rev-parse --verify --quiet HEAD > /dev/null || exit 1
-	work_dir="$(mktemp -d "${TMPDIR:-/tmp}/cap-gpui-update.XXXXXX")"
+	work_dir="$(mktemp -d "${TMPDIR:-/tmp}/Vexil-update.XXXXXX")"
 	trap 'rm -rf -- "$work_dir"' EXIT
 	revisions="$(git -C "$repo_root" log --format=%H -n 50 -- "${patch_paths[@]}")"
 	for revision in $revisions; do

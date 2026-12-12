@@ -110,7 +110,7 @@ class StageAndVerifyTest(unittest.TestCase):
             out = Path(tmp) / "out"
             stage_binaries.main(["--target", target, "--key", "k", "--sha", "s" * 40, "--out", str(out), "--repo", str(repo)])
             manifest = json.loads((out / "manifest.json").read_text())
-            self.assertEqual(sorted(manifest["files"]), ["bin/cap", "bin/cap-gpui", "bin/cap-muxer", "bin/libavcodec.so.61"])
+            self.assertEqual(sorted(manifest["files"]), ["bin/cap", "bin/Vexil", "bin/cap-muxer", "bin/libavcodec.so.61"])
             tree = Path(tmp) / "tree"
             with tarfile.open(out / "cap-bin.tar.gz") as tar:
                 tar.extractall(tree)

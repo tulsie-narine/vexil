@@ -4,7 +4,7 @@
 # Escape and Enter on the preselected Cancel decline, Tab then Enter and a
 # click on the accept button accept; an alert closes on its OK button, Enter
 # and Escape. Fails unless every answer is right.
-# Usage: dialog-x11.sh <cap-gpui> <ffmpeg lib dir>
+# Usage: dialog-x11.sh <Vexil> <ffmpeg lib dir>
 set -u
 command -v xdotool >/dev/null && command -v Xvfb >/dev/null || { echo "install xdotool and xvfb" >&2; exit 2; }
 bin=$1; libs=$2

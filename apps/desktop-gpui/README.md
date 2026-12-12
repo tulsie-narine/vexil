@@ -1,7 +1,28 @@
-# cap-desktop-gpui
+# Vexil
 
-Cap's desktop app, rewritten in [gpui](https://www.gpui.rs/). No Tauri, no
-webview — the whole UI is drawn by gpui and every pixel is Rust.
+Vexil is a desktop screen recorder and video editor forked from Cap and built
+on [gpui](https://www.gpui.rs/). No Tauri, no webview — the whole UI is drawn
+by gpui and every pixel is Rust. The cargo package keeps its
+`cap-desktop-gpui` name and the shared crates keep their `cap-*` names; the
+binary is `Vexil` (`Vexil.exe` on Windows).
+
+### Vexil identity
+
+- App data lives under the `com.vexil.app` identifier (`%APPDATA%\com.vexil.app`
+  and `%LOCALAPPDATA%\com.vexil.app` on Windows). On first launch a Cap profile
+  left under `so.cap.desktop` is moved there, or copied when the move fails;
+  the old folder is never deleted after a failed move.
+- New projects are `.vexil` bundles. Existing `.cap` bundles still open,
+  import, list and drop like before, and the editor header shows the open
+  bundle's own extension.
+- Every `CAP_GPUI_*` switch can also be set as `VEXIL_*`
+  (`VEXIL_APP_DATA_DIR`, `VEXIL_AUTO_EDITOR`, ...); the `VEXIL_` name wins
+  when both are set.
+- Logs are written as `vexil.log`; links use the `vexil://` scheme, and
+  `cap-desktop://` links are still accepted.
+- The icon's source is `assets/branding/vexil.svg` (`vexil-small.svg` is the
+  16–32px cut and `vexil-template.svg` the monochrome menu bar mark); the
+  `.ico`, `.icns`, PNGs and tray images are rendered from them.
 
 This is the app that ships as **Cap**, from 0.6.1 on, and the only desktop app
 in this repository. It replaced the Tauri app, which last shipped in 0.6.0; see
@@ -17,7 +38,7 @@ cd apps/desktop-gpui
 cargo run
 ```
 
-`RUST_LOG=cap_gpui=debug cargo run` for logs — note the filter is `cap_gpui`
+`RUST_LOG=Vexil=debug cargo run` for logs — note the filter is `Vexil`
 (the binary), not `cap_desktop_gpui` (the package).
 
 The first build takes about 11 minutes and 6.4 GB of `target/`: gpui pulls its
@@ -86,7 +107,7 @@ CLI and the shared crates keep building on 1.88.0.
 ### How Cap is packaged
 
 `tauri.conf.json` in this directory is a **packaging** config only — nothing
-here links the Tauri runtime. `scripts/bundle-gpui.mjs` builds `cap-gpui`
+here links the Tauri runtime. `scripts/bundle-gpui.mjs` builds `Vexil`
 (`scripts/build-gpui-binary.sh release <target>`), stages it as the main
 binary `Cap`/`Cap.exe`, and runs `tauri bundle` against this crate
 (`TAURI_APP_PATH`). Reusing the bundler keeps every artifact byte-compatible
@@ -1123,7 +1144,7 @@ Use **Show file** to inspect a report before sharing it.
 the existing stdout one, into `~/Library/Logs/so.cap.desktop` on macOS (the
 directory the Tauri app already writes into) and
 `<local data>/so.cap.desktop/logs` elsewhere. The filename prefix is
-**`cap-gpui.log`**, deliberately not the Tauri app's `cap-desktop.log`: the
+**`vexil.log`**, deliberately not the Tauri app's `cap-desktop.log`: the
 two apps share the directory, and a shared prefix would interleave two
 processes' lines into one file and make either app's "newest log" lookup pick
 up the other's. Both apps' lookups match on their own prefix, so neither sees

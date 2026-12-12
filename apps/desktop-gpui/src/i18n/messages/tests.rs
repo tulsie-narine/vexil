@@ -20,7 +20,7 @@ fn english_messages_read_exactly_as_before() {
     // desktop message too.
     assert_eq!(
         localize(SYSTEM_AUDIO_CHAIN),
-        "Cap couldn't find a sound output to record system audio from. Turn off system audio, or check your sound settings, then try again."
+        "Vexil couldn't find a sound output to record system audio from. Turn off system audio, or check your sound settings, then try again."
     );
     for (english, shown) in LINUX_REPLACED {
         assert!(!shown().contains("--mic"), "{english}");
@@ -146,13 +146,13 @@ fn messages_follow_the_language() {
     init(Some(Locale::Ja.code()));
     assert_eq!(
         localize(&OSPermission::Camera.unavailable_message()),
-        "カメラへのアクセスを利用できません。「システム設定」>「プライバシーとセキュリティ」>「カメラ」でCapを許可してから、デバイスをもう一度選択してください。"
+        "カメラへのアクセスを利用できません。「システム設定」>「プライバシーとセキュリティ」>「カメラ」でVexilを許可してから、デバイスをもう一度選択してください。"
     );
     assert_eq!(
         localize(
-            "Low storage. Your recording files are preserved at /Users/me/Cap/Stop task failed: x. Free up space, then recover the recording in Cap."
+            "Low storage. Your recording files are preserved at /Users/me/Cap/Stop task failed: x. Free up space, then recover the recording in Vexil."
         ),
-        "ストレージの空き容量が不足しています。録画ファイルは/Users/me/Cap/Stop task failed: xに保持されています。空き容量を確保してから、Capで録画を復元してください。"
+        "ストレージの空き容量が不足しています。録画ファイルは/Users/me/Cap/Stop task failed: xに保持されています。空き容量を確保してから、Vexilで録画を復元してください。"
     );
 
     init(Some(Locale::De.code()));
@@ -167,7 +167,7 @@ fn messages_follow_the_language() {
     }
     assert_eq!(
         localize(SYSTEM_AUDIO_CHAIN),
-        "Cap hat keine Tonausgabe gefunden, von der Systemaudio aufgenommen werden kann. Schalten Sie Systemaudio aus oder prüfen Sie Ihre Toneinstellungen und versuchen Sie es dann erneut."
+        "Vexil hat keine Tonausgabe gefunden, von der Systemaudio aufgenommen werden kann. Schalten Sie Systemaudio aus oder prüfen Sie Ihre Toneinstellungen und versuchen Sie es dann erneut."
     );
     assert_eq!(
         localize(
@@ -179,13 +179,13 @@ fn messages_follow_the_language() {
         localize(
             "studio recording actor: Linux system audio could not reach the output monitor: Linux system audio capture needs `pactl` to discover monitor sources, but it was not found on PATH. Install it with `apt install pulseaudio-utils`, `dnf install pulseaudio-utils`, or `pacman -S libpulse`, then try again. Available input devices: []."
         ),
-        "studio recording actor: Systemaudio unter Linux hat den Ausgabemonitor nicht erreicht: Für Systemaudio unter Linux braucht Cap `pactl`, um Monitorquellen zu finden, aber es wurde nicht im PATH gefunden. Installieren Sie es mit `apt install pulseaudio-utils`, `dnf install pulseaudio-utils` oder `pacman -S libpulse` und versuchen Sie es erneut. Verfügbare Eingabegeräte: []."
+        "studio recording actor: Systemaudio unter Linux hat den Ausgabemonitor nicht erreicht: Für Systemaudio unter Linux braucht Vexil `pactl`, um Monitorquellen zu finden, aber es wurde nicht im PATH gefunden. Installieren Sie es mit `apt install pulseaudio-utils`, `dnf install pulseaudio-utils` oder `pacman -S libpulse` und versuchen Sie es erneut. Verfügbare Eingabegeräte: []."
     );
     assert_eq!(
         localize(
-            "Automatic updates are unavailable for this Cap installation. Update it through your package manager or cap.so/download."
+            "Automatic updates are unavailable for this Vexil installation. Update it through your package manager or cap.so/download."
         ),
-        "Für diese Cap-Installation sind keine automatischen Updates verfügbar. Aktualisieren Sie sie über Ihren Paketmanager oder cap.so/download."
+        "Für diese Vexil-Installation sind keine automatischen Updates verfügbar. Aktualisieren Sie sie über Ihren Paketmanager oder cap.so/download."
     );
     // Instant startup appends how its cleanup ended; that detail stays.
     assert_eq!(
@@ -204,7 +204,7 @@ fn messages_follow_the_language() {
         localize(
             "Linux system audio capture needs `pactl` to discover monitor sources, but it was not found on PATH. Install it with `apt install pulseaudio-utils`, `dnf install pulseaudio-utils`, or `pacman -S libpulse`, then try again. Available input devices: [].; capture cleanup: Joined"
         ),
-        "Für Systemaudio unter Linux braucht Cap `pactl`, um Monitorquellen zu finden, aber es wurde nicht im PATH gefunden. Installieren Sie es mit `apt install pulseaudio-utils`, `dnf install pulseaudio-utils` oder `pacman -S libpulse` und versuchen Sie es erneut. Verfügbare Eingabegeräte: []."
+        "Für Systemaudio unter Linux braucht Vexil `pactl`, um Monitorquellen zu finden, aber es wurde nicht im PATH gefunden. Installieren Sie es mit `apt install pulseaudio-utils`, `dnf install pulseaudio-utils` oder `pacman -S libpulse` und versuchen Sie es erneut. Verfügbare Eingabegeräte: []."
     );
     assert_eq!(
         localize(

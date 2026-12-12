@@ -2011,7 +2011,9 @@ const fn existing_recording_picker(macos: bool) -> ExistingRecordingPicker {
 /// recordings directory where the dialog supports one.
 async fn pick_existing_recording_path(_cx: &mut gpui::AsyncWindowContext) -> Option<PathBuf> {
     match existing_recording_picker(cfg!(target_os = "macos")) {
-        ExistingRecordingPicker::Package => crate::platform::open_image_panel(&["cap"]),
+        ExistingRecordingPicker::Package => {
+            crate::platform::open_image_panel(&crate::branding::PROJECT_EXTENSIONS)
+        }
         ExistingRecordingPicker::Folder => {
             let root = crate::recording::recordings_dir();
             #[cfg(target_os = "linux")]

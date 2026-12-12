@@ -184,7 +184,7 @@ fn finalization_storage_verdict(
             "Not enough storage to save the recording; keeping its files"
         );
         return Err(anyhow!(
-            "Low storage. Your recording files are preserved at {}. Free up space, then recover the recording in Cap.",
+            "Low storage. Your recording files are preserved at {}. Free up space, then recover the recording in Vexil.",
             project_path.display()
         ));
     }

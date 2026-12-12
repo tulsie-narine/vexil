@@ -49,7 +49,7 @@ fn dialog_surfaces_match_the_literals_they_replaced() {
         ),
         (
             tr::dialog::delete_recording::finishing_body(),
-            "Cap is waiting for recording cleanup to finish before completing this deletion.",
+            "Vexil is waiting for recording cleanup to finish before completing this deletion.",
         ),
         (
             tr::dialog::delete_recording::finishing_title(),
@@ -100,7 +100,7 @@ fn dialog_surfaces_match_the_literals_they_replaced() {
         ),
         (
             tr::dialog::file::unconfirmed(),
-            "Cap could not confirm that the file dialog closed. Close any remaining file dialog and restart Cap before trying again.",
+            "Vexil could not confirm that the file dialog closed. Close any remaining file dialog and restart Vexil before trying again.",
         ),
         (
             tr::dialog::saving::in_background(),
@@ -153,31 +153,31 @@ fn dialog_surfaces_match_the_literals_they_replaced() {
             tr::transcription::error::unsupported_language(),
             "This model doesn't support the selected language. Choose another model or change the language.",
         ),
-        (tr::dialog::quit::still_open(), "Cap is still open"),
-        (tr::dialog::startup::failed_title(), "Cap couldn't start"),
+        (tr::dialog::quit::still_open(), "Vexil is still open"),
+        (tr::dialog::startup::failed_title(), "Vexil couldn't start"),
         (tr::dialog::startup::quit_and_reopen(), "Quit and reopen"),
         (
             tr::dialog::startup::unresponsive(),
-            "Cap is already running but isn't responding. Quit that copy and open Cap again?",
+            "Vexil is already running but isn't responding. Quit that copy and open Vexil again?",
         ),
         (
             tr::dialog::startup::unresponsive_title(),
-            "Cap isn't responding",
+            "Vexil isn't responding",
         ),
         (
             tr::dialog::quit::files_kept(),
             "Everything recorded so far stays in the recording's folder.",
         ),
-        (tr::dialog::quit::keep_open(), "Keep Cap open"),
+        (tr::dialog::quit::keep_open(), "Keep Vexil open"),
         (tr::import::progress::loading(), "Loading…"),
         (tr::dialog::quit::quit_anyway(), "Quit anyway"),
         (
             tr::dialog::quit::pending(),
-            "Quit canceled because recording shutdown is still pending. Cap will stay open. Use Stop once available, then try Quit again.",
+            "Quit canceled because recording shutdown is still pending. Vexil will stay open. Use Stop once available, then try Quit again.",
         ),
         (
             tr::dialog::quit::unconfirmed(),
-            "Quit canceled because recording shutdown could not be confirmed. Cap will stay open. Use Stop, then try Quit again.",
+            "Quit canceled because recording shutdown could not be confirmed. Vexil will stay open. Use Stop, then try Quit again.",
         ),
     ];
     for (translated, literal) in pairs {
@@ -296,7 +296,7 @@ fn update_and_quit_messages_format_like_the_code_they_replaced() {
         (
             tr::dialog::quit::canceled(error),
             format!(
-                "Quit canceled: {error}. Cap will stay open so you can finish or recover the recording."
+                "Quit canceled: {error}. Vexil will stay open so you can finish or recover the recording."
             ),
         ),
         (

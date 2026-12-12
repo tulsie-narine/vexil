@@ -9665,7 +9665,7 @@ impl EditorWindow {
             .summary()
             .map(|summary| summary.pretty_name.clone())
             .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| "Cap Recording".into());
+            .unwrap_or_else(|| "Vexil Recording".into());
         let name = crate::editor_export::export_file_name(&pretty_name, extension);
         tracing::info!(format = extension, cues = cues.len(), "caption download");
         cx.spawn_in(window, async move |this, cx| {
@@ -13421,7 +13421,7 @@ impl EditorWindow {
                             .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(Hsla::from(theme.editor.text_3))
-                            .child(".cap"),
+                            .child(crate::branding::extension_label(&self.project_path)),
                     ),
             )
             .child(

@@ -1005,7 +1005,7 @@ pub(crate) fn thumbnail_cache_dir() -> PathBuf {
     }
     dirs::cache_dir().map_or_else(
         || crate::store::app_data_dir().join("thumbnail-cache"),
-        |base| base.join("so.cap.desktop.gpui").join("thumbnails"),
+        |base| base.join(format!("{}.gpui", crate::branding::IDENTIFIER)).join("thumbnails"),
     )
 }
 
@@ -1678,7 +1678,7 @@ mod tests {
         }
         let message =
             recovery_failure_message(&RecoveryError::VideoConcat(RemuxError::NoFragments), path);
-        assert!(message.starts_with("Cap could not rebuild"), "{message}");
+        assert!(message.starts_with("Vexil could not rebuild"), "{message}");
     }
 
     #[test]
@@ -1694,7 +1694,7 @@ mod tests {
         let complete = write_incomplete_bundle(
             &recordings,
             "complete",
-            "Cap 2026-11-03 at 10.00.00",
+            "Vexil 2026-11-03 at 10.00.00",
             "Complete",
             true,
         );
@@ -1706,7 +1706,7 @@ mod tests {
         let live = write_incomplete_bundle(
             &recordings,
             "live",
-            "Cap 2026-11-03 at 10.01.00",
+            "Vexil 2026-11-03 at 10.01.00",
             "InProgress",
             true,
         );
@@ -1723,7 +1723,7 @@ mod tests {
         let foreign = write_incomplete_bundle(
             &outside,
             "foreign",
-            "Cap 2026-11-03 at 10.02.00",
+            "Vexil 2026-11-03 at 10.02.00",
             "InProgress",
             true,
         );
@@ -1735,7 +1735,7 @@ mod tests {
         let empty = write_incomplete_bundle(
             &recordings,
             "empty",
-            "Cap 2026-11-03 at 10.03.00",
+            "Vexil 2026-11-03 at 10.03.00",
             "InProgress",
             false,
         );
@@ -1746,7 +1746,7 @@ mod tests {
         let damaged = write_incomplete_bundle(
             &recordings,
             "damaged",
-            "Cap 2026-11-03 at 10.04.00",
+            "Vexil 2026-11-03 at 10.04.00",
             "InProgress",
             true,
         );

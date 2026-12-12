@@ -201,7 +201,7 @@ def smoke(root, target):
     bin_dir = root / "bin"
     problems = []
     if sys.platform == "darwin":
-        for name in ("cap-gpui", "cap", "cap-muxer"):
+        for name in ("Vexil", "cap", "cap-muxer"):
             for dep in macos_unresolved_libraries(bin_dir / name):
                 problems.append("{} cannot load {}".format(name, dep))
     env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}

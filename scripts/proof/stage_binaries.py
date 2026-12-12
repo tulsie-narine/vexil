@@ -5,7 +5,7 @@
 
 Writes DIR/cap-bin.tar.gz and DIR/manifest.json. The archive unpacks to:
 
-    bin/cap-gpui[.exe]   the desktop app
+    bin/Vexil[.exe]   the desktop app
     bin/cap[.exe]        the CLI
     bin/cap-muxer[.exe]  the muxer sidecar
     bin/...              runtime libraries the binaries load from their own folder
@@ -30,7 +30,7 @@ import tarfile
 from pathlib import Path
 
 SCHEMA = 1
-BINARIES = ("cap-gpui", "cap", "cap-muxer")
+BINARIES = ("Vexil", "cap", "cap-muxer")
 
 
 def exe(target, name):
@@ -39,7 +39,7 @@ def exe(target, name):
 
 def binary_sources(repo, target):
     return {
-        "cap-gpui": repo / "apps/desktop-gpui/target" / target / "release" / exe(target, "cap-gpui"),
+        "Vexil": repo / "apps/desktop-gpui/target" / target / "release" / exe(target, "Vexil"),
         "cap": repo / "target" / target / "release" / exe(target, "cap"),
         "cap-muxer": repo / "target" / target / "release" / exe(target, "cap-muxer"),
     }

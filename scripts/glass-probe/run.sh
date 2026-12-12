@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs cap-gpui's glass probe (src/glass_probe.rs) in a throwaway profile:
+# Runs Vexil's glass probe (src/glass_probe.rs) in a throwaway profile:
 # every scene in cap_glass::scenes with glass panes in each preset, captured
 # from the real window and scored against the CPU model. Fails unless every
 # case passes.
 #
-#   scripts/glass-probe/run.sh <cap-gpui binary> <out dir>
+#   scripts/glass-probe/run.sh <Vexil binary> <out dir>
 set -euo pipefail
 . "$(dirname "$0")/../lib/cap-profile.sh"
 
@@ -27,7 +27,7 @@ env CAP_GPUI_APP_DATA_DIR="$OUT/profile" \
     CAP_GPUI_LOG_DIR="$OUT/profile/logs" \
     CAP_GPUI_AUTO_NO_MIC=1 \
     CAP_GLASS_PROBE_OUTPUT="$OUT/captures" \
-    RUST_LOG="${RUST_LOG:-cap_gpui=info}" \
+    RUST_LOG="${RUST_LOG:-Vexil=info}" \
     "$APP" > "$OUT/app.log" 2>&1 &
 pid=$!
 

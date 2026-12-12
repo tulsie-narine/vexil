@@ -17,9 +17,9 @@ struct RecordingLinkTests {
 		let lock = root.appendingPathComponent("fixture.lock")
 		try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
 		try Data().write(to: lock)
-		let logFile = root.appendingPathComponent("cap-gpui.log.2026-12-10")
-		let event = " INFO cap_gpui::session: recording started dir=" + project.path + "\n"
-		let queued = " INFO cap_gpui::deeplink: queueing deep link action\n"
+		let logFile = root.appendingPathComponent("vexil.log.2026-12-10")
+		let event = " INFO Vexil::session: recording started dir=" + project.path + "\n"
+		let queued = " INFO Vexil::deeplink: queueing deep link action\n"
 		try Data(event.utf8).write(to: logFile)
 		let log = try StartLog(FileIdentity(logFile.path, type: S_IFREG))
 		let library = Library(roots: [root.path])

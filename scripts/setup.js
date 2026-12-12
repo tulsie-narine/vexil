@@ -590,7 +590,7 @@ const WINDOWS_VC_RUNTIME_DLLS = [
 	"vcruntime140_1.dll",
 ];
 
-// Cap.exe, cap-cli.exe, cap-muxer.exe, onnxruntime.dll and dxcompiler.dll all
+// Vexil.exe, cap-cli.exe, cap-muxer.exe, onnxruntime.dll and dxcompiler.dll all
 // import the Visual C++ runtime, which a clean Windows 11 does not have. The
 // installer ships the runtime next to them (app-local deployment) from the
 // same Visual Studio that linked them, so it is never older than the build.

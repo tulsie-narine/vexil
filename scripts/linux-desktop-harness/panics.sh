@@ -1,15 +1,15 @@
 # shellcheck shell=bash
 # Sourced. cap_panics <file or log dir>...: how many lines say Cap panicked or
 # crashed. Pass Cap's console logs and its log directory (CAP_GPUI_LOG_DIR); a
-# directory stands for its crash records (cap-gpui.log.crashes*, rotated past
-# 512 KB) and its stderr files (cap-gpui.log.stderr*). Missing paths count as
+# directory stands for its crash records (vexil.log.crashes*, rotated past
+# 512 KB) and its stderr files (vexil.log.stderr*). Missing paths count as
 # empty.
 #
 # Cap reports a panic in three places, and a harness sees only some of them:
 #   - the crash record, written first and kept across launches:
 #       "<time> panic thread=<name> at <file:line:col>: <message>"
 #   - its log, which may be coloured:
-#       "ERROR cap_gpui::crash_capture: panic thread=<name> location=..."
+#       "ERROR Vexil::crash_capture: panic thread=<name> location=..."
 #   - stderr, as Rust prints it: "thread '<name>' panicked at <file:line:col>"
 #     With no terminal attached Cap moves its stderr into its log directory
 #     (on Linux, macOS and Windows), so this line is usually not in the
@@ -26,7 +26,7 @@ cap_panic_files() {
   CAP_PANIC_FILES=()
   for path in "$@"; do
     if [[ -d $path ]]; then
-      for file in "$path"/cap-gpui.log.crashes* "$path"/cap-gpui.log.stderr*; do
+      for file in "$path"/vexil.log.crashes* "$path"/vexil.log.stderr*; do
         [[ -f $file ]] && CAP_PANIC_FILES+=("$file")
       done
     else

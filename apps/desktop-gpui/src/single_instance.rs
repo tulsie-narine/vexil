@@ -133,9 +133,9 @@ fn is_cap_gpui(pid: i32) -> bool {
 
 fn is_cap_gpui_image(path: &Path) -> bool {
     #[cfg(windows)]
-    const IMAGE_NAMES: [&str; 2] = ["Cap.exe", "cap-gpui.exe"];
+    const IMAGE_NAMES: [&str; 3] = ["Vexil.exe", "Cap.exe", "cap-gpui.exe"];
     #[cfg(not(windows))]
-    const IMAGE_NAMES: [&str; 2] = ["Cap", "cap-gpui"];
+    const IMAGE_NAMES: [&str; 3] = ["Vexil", "Cap", "cap-gpui"];
 
     let Some(name) = path.file_name().and_then(std::ffi::OsStr::to_str) else {
         return false;
