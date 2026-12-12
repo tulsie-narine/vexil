@@ -7902,6 +7902,169 @@ mod style_image_tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn video_lanes_stack_with_images_in_the_overlay_order() {
+        let instance = create_wgpu_instance_sync();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("graphics adapter");
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("graphics device");
+        let mut recording_meta: RecordingMeta = serde_json::from_value(serde_json::json!({
+            "pretty_name": "video-order-test",
+            "display": { "path": "display.mp4", "fps": 60 },
+            "camera": null, "audio": null, "cursor": null
+        }))
+        .expect("metadata");
+        let directory = std::env::temp_dir().join(format!(
+            "cap-video-order-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(directory.join("content/videos/a")).expect("video directory");
+        std::fs::create_dir_all(directory.join("content/images")).expect("image directory");
+        write_two_colour_video(&directory.join("content/videos/a/display.mp4"));
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 255, 0, 255]))
+            .save(directory.join("content/images/overlay.png"))
+            .expect("image asset");
+        recording_meta.project_path = directory.clone();
+        let constants = RenderVideoConstants {
+            adapter_name: adapter.get_info().name,
+            _instance: instance,
+            _adapter: adapter,
+            device,
+            queue,
+            options: RenderOptions {
+                screen_size: XY::new(160, 90),
+                camera_size: None,
+                preserve_screen_alpha: false,
+            },
+            meta: recording_meta
+                .studio_meta()
+                .expect("studio metadata")
+                .clone(),
+            recording_meta,
+            frozen_recorded_cursors: None,
+            project_styles: ProjectStyleCache::default(),
+            camera_picture: Default::default(),
+            audio_levels: Default::default(),
+            background_textures: Arc::new(BackgroundTextureCache::default()),
+            is_software_adapter: false,
+        };
+        let mut project = ProjectConfiguration::default();
+        project.background.shadow = 0.0;
+        project.background.source = BackgroundSource::Color {
+            value: [0, 0, 255],
+            alpha: 255,
+        };
+        let mut timeline: cap_project::TimelineConfiguration =
+            serde_json::from_value(serde_json::json!({ "segments": [], "zoomSegments": [] }))
+                .expect("timeline");
+        timeline.video_segments.push(cap_project::VideoSegment {
+            start: 0.5,
+            end: 1.4,
+            path: "content/videos/a/display.mp4".to_string(),
+            fps: 30,
+            source_duration: 1.5,
+            source_size: XY::new(64, 48),
+            center: XY::new(0.5, 0.5),
+            size: XY::new(0.3, 0.6),
+            ..Default::default()
+        });
+        timeline.image_segments.push(ImageSegment {
+            start: 0.5,
+            end: 1.4,
+            path: "content/images/overlay.png".to_string(),
+            center: XY::new(0.5, 0.5),
+            size: XY::new(0.3, 0.6),
+            ..Default::default()
+        });
+        project.timeline = Some(timeline);
+        let cursor = CursorEvents::default();
+        let frames = DecodedSegmentFrames {
+            screen_size: XY::new(160, 90),
+            screen_frame: Some(DecodedFrame::new(
+                [0, 0, 255, 255].repeat(160 * 90),
+                160,
+                90,
+            )),
+            camera_frame: None,
+            segment_time: 0.0,
+            recording_time: 0.0,
+            segment_has_camera: false,
+            display_placeholder: false,
+        };
+        let zoom = ZoomTransformTimeline::from_project(&project, &cursor, 3.0, XY::new(160, 90));
+        let pixel = |frame: &RenderedFrame, x: usize, y: usize| {
+            let offset = y * frame.padded_bytes_per_row as usize + x * 4;
+            <[u8; 4]>::try_from(&frame.data[offset..offset + 4]).expect("pixel")
+        };
+        let red = |[r, g, b, _]: [u8; 4]| r > 180 && g < 90 && b < 90;
+        let green = |[r, g, b, _]: [u8; 4]| g > 180 && r < 90 && b < 90;
+        let video = cap_project::OverlayTrack {
+            kind: OverlayTrackKind::Video,
+            track: 0,
+        };
+        let image = cap_project::OverlayTrack {
+            kind: OverlayTrackKind::Image,
+            track: 0,
+        };
+        for (order, video_on_top) in [
+            (Vec::new(), false),
+            (vec![video, image], true),
+            (vec![image, video], false),
+        ] {
+            let mut project = project.clone();
+            project.set_overlay_order(order);
+            let shared_project = Arc::new(project);
+            let mut layers = RendererLayers::new(&constants.device, &constants.queue);
+            let mut renderer = FrameRenderer::new(&constants);
+            let uniforms = ProjectUniforms::new(
+                &constants,
+                &shared_project,
+                40,
+                60,
+                XY::new(160, 90),
+                &cursor,
+                &frames,
+                3.0,
+                &zoom,
+            );
+            layers.set_video_overlay_mode(VideoOverlayMode::Still);
+            let still = renderer
+                .render_immediate(frames.clone(), uniforms.clone(), &cursor, true, &mut layers)
+                .await
+                .expect("still frame");
+            let centre = pixel(&still, 80, 45);
+            if video_on_top {
+                assert!(red(centre), "video on top: {centre:?}");
+            } else {
+                assert!(green(centre), "image on top: {centre:?}");
+            }
+            layers.set_video_overlay_mode(VideoOverlayMode::Export);
+            let export = match renderer
+                .render(frames.clone(), uniforms, &cursor, true, &mut layers)
+                .await
+                .expect("export render")
+            {
+                Some(frame) => frame,
+                None => renderer
+                    .flush_pipeline()
+                    .await
+                    .expect("queued export")
+                    .expect("export frame"),
+            };
+            assert_eq!(export.data, still.data);
+        }
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn video_overlays_follow_trim_and_match_between_still_and_export() {
         let instance = create_wgpu_instance_sync();
         let adapter = instance
@@ -11355,6 +11518,9 @@ impl RendererLayers {
                 OverlayTrackKind::Shape => {
                     overlay_below |= overlays.shapes.has_track(overlay.track)
                 }
+                OverlayTrackKind::Video => {
+                    overlay_below |= overlays.videos.has_track(overlay.track)
+                }
                 OverlayTrackKind::Mask => {
                     if overlay_below
                         && uniforms
@@ -11690,11 +11856,6 @@ impl RendererLayers {
                 }
             }
         } else if let Some(overlays) = &self.overlays {
-            if parts.overlays && render_display && overlays.videos.has_content() {
-                overlays
-                    .videos
-                    .render(passes.pass(session.current_texture_view(), load));
-            }
             for overlay in uniforms.project.overlay_tracks().into_iter().rev() {
                 match overlay.kind {
                     OverlayTrackKind::Mask if parts.masks => {
@@ -11734,10 +11895,21 @@ impl RendererLayers {
                             overlay.track,
                         );
                     }
+                    OverlayTrackKind::Video
+                        if parts.overlays
+                            && render_display
+                            && overlays.videos.has_track(overlay.track) =>
+                    {
+                        overlays.videos.render_track(
+                            passes.pass(session.current_texture_view(), load),
+                            overlay.track,
+                        );
+                    }
                     OverlayTrackKind::Mask
                     | OverlayTrackKind::Text
                     | OverlayTrackKind::Image
-                    | OverlayTrackKind::Shape => {}
+                    | OverlayTrackKind::Shape
+                    | OverlayTrackKind::Video => {}
                 }
             }
         }

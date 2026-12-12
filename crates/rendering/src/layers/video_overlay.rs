@@ -102,6 +102,7 @@ pub struct VideoOverlayLayer {
     yuv_pipelines: Option<Arc<YuvConverterPipelines>>,
     slots: HashMap<(PathBuf, u32), Slot>,
     draws: Vec<wgpu::BindGroup>,
+    draw_tracks: Vec<u32>,
     counter: u64,
 }
 
@@ -112,6 +113,7 @@ impl VideoOverlayLayer {
             yuv_pipelines: None,
             slots: HashMap::new(),
             draws: Vec::new(),
+            draw_tracks: Vec::new(),
             counter: 0,
         }
     }
@@ -120,10 +122,28 @@ impl VideoOverlayLayer {
         !self.draws.is_empty()
     }
 
+    pub fn has_track(&self, track: u32) -> bool {
+        self.draw_tracks.contains(&track)
+    }
+
     pub fn render(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.has_content() {
             self.quad.draw(pass, &self.draws);
         }
+    }
+
+    pub fn render_track(&self, pass: &mut wgpu::RenderPass<'_>, track: u32) {
+        if !self.has_content() {
+            return;
+        }
+        self.quad.draw(
+            pass,
+            self.draws
+                .iter()
+                .zip(&self.draw_tracks)
+                .filter(|(_, draw_track)| **draw_track == track)
+                .map(|(group, _)| group),
+        );
     }
 
     pub async fn prepare(
@@ -133,6 +153,7 @@ impl VideoOverlayLayer {
         mode: VideoOverlayMode,
     ) -> Result<(), RenderingError> {
         self.draws.clear();
+        self.draw_tracks.clear();
         self.counter = self.counter.saturating_add(1);
         let Some(timeline) = &uniforms.project.timeline else {
             self.slots.clear();
@@ -184,6 +205,7 @@ impl VideoOverlayLayer {
                     }
                 };
                 self.draws.push(group);
+                self.draw_tracks.push(video.segment.track);
             }
         }
         Ok(())

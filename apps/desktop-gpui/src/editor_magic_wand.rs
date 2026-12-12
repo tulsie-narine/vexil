@@ -7,6 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const TARGET_MEAN: f64 = 0.46;
 const TARGET_RANGE: f64 = 0.85;
 const MAX_FRAMES: usize = 24;
+const MAX_BRIGHTNESS_CHANGE: f64 = 0.10;
+const MAX_CONTRAST_CHANGE: f64 = 0.10;
+const EXPOSURE_STEPS: u32 = 20;
+const CONTRAST_STEPS: u32 = 20;
 const MIN_FRAMES: usize = 3;
 
 pub(crate) type ClipKey = (u32, f64, f64);
@@ -133,10 +137,13 @@ pub(crate) fn solve_grade(stats: &ImageStats) -> Option<AutoGrade> {
         stats.mean().max(TARGET_MEAN),
     );
     let mut best = (0.0, 0.0, grade_cost(stats, 0.0, 0.0, bounds));
-    for exposure_step in 0..=36 {
-        let exposure = -0.6 + f64::from(exposure_step) * 0.05;
-        for contrast_step in 0..=25 {
-            let contrast = -0.15 + f64::from(contrast_step) * 0.02;
+    let max_exposure = (1.0 + MAX_BRIGHTNESS_CHANGE).log2();
+    for exposure_step in 0..=EXPOSURE_STEPS {
+        let exposure =
+            -max_exposure + 2.0 * max_exposure * f64::from(exposure_step) / f64::from(EXPOSURE_STEPS);
+        for contrast_step in 0..=CONTRAST_STEPS {
+            let contrast = -MAX_CONTRAST_CHANGE
+                + 2.0 * MAX_CONTRAST_CHANGE * f64::from(contrast_step) / f64::from(CONTRAST_STEPS);
             let cost = grade_cost(stats, exposure, contrast, bounds);
             if cost < best.2 - 1e-9 {
                 best = (exposure, contrast, cost);
@@ -154,7 +161,7 @@ pub(crate) fn solve_grade(stats: &ImageStats) -> Option<AutoGrade> {
         contrast: best.1 as f32,
         saturation: saturation as f32,
     };
-    if grade.exposure_stops.abs() < 0.1 && grade.contrast.abs() < 0.03 && grade.saturation < 0.03 {
+    if grade.exposure_stops.abs() < 0.03 && grade.contrast.abs() < 0.02 && grade.saturation < 0.03 {
         None
     } else {
         Some(grade)
@@ -319,8 +326,9 @@ mod tests {
     }
 
     fn assert_in_ranges(grade: &AutoGrade) {
-        assert!((-0.6..=1.2).contains(&grade.exposure_stops));
-        assert!((-0.15..=0.35).contains(&grade.contrast));
+        let max_exposure = (1.0 + MAX_BRIGHTNESS_CHANGE).log2() as f32 + 1e-6;
+        assert!((-max_exposure..=max_exposure).contains(&grade.exposure_stops));
+        assert!((-0.1..=0.1 + 1e-6).contains(&grade.contrast));
         assert!((0.0..=0.2).contains(&grade.saturation));
     }
 

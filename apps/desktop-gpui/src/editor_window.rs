@@ -11136,9 +11136,18 @@ impl EditorWindow {
             cap_project::XY::new(0.5 * ratio, 0.5)
         };
         self.tracks.video = self.tracks.video.max(lane + 1);
+        let available = self
+            .timeline
+            .rows
+            .iter()
+            .filter_map(|row| row.kind.overlay_track(row.lane))
+            .collect::<Vec<_>>();
         let mut index = 0;
-        if self.edit(
-            |timeline| {
+        if self.edit_timeline_project(
+            |project| {
+                let Some(timeline) = project.timeline.as_mut() else {
+                    return false;
+                };
                 index = edits::insert_video_segment(
                     timeline,
                     cap_project::VideoSegment {
@@ -11153,6 +11162,14 @@ impl EditorWindow {
                         source_size: cap_project::XY::new(imported.width, imported.height),
                         size,
                         ..Default::default()
+                    },
+                );
+                edits::place_overlay_track_on_top(
+                    project,
+                    &available,
+                    cap_project::OverlayTrack {
+                        kind: cap_project::OverlayTrackKind::Video,
+                        track: lane,
                     },
                 );
                 true
@@ -13683,7 +13700,7 @@ impl EditorWindow {
                     .items_center()
                     .flex_none()
                     .gap(px(8.))
-                    .child(self.render_magic_wand(!narrow, cx))
+                    .child(self.render_magic_wand(cx))
                     .child(self.render_preview_enhance(!narrow, cx))
                     .child(self.header_divider())
                     // The quality picker and its name, one group with one

@@ -1756,14 +1756,21 @@ impl EditorWindow {
         let time = self.preview_or_playhead();
         let overlay_order = self.project.overlay_tracks();
         if let Some(timeline) = self.project.timeline.as_ref() {
-            for index in visible_video_order(&timeline.video_segments, time) {
-                let element = CanvasSelection::Video(index);
-                if let Some(rect) = self.element_rect(element) {
-                    layer = layer.child(self.render_image_box(element, rect, (cw, ch), cx));
-                }
-            }
+            let videos = visible_video_order(&timeline.video_segments, time);
             for track in overlay_order.iter().rev() {
                 match track.kind {
+                    OverlayTrackKind::Video => {
+                        for &index in videos
+                            .iter()
+                            .filter(|index| timeline.video_segments[**index].track == track.track)
+                        {
+                            let element = CanvasSelection::Video(index);
+                            if let Some(rect) = self.element_rect(element) {
+                                layer =
+                                    layer.child(self.render_image_box(element, rect, (cw, ch), cx));
+                            }
+                        }
+                    }
                     OverlayTrackKind::Mask => {
                         for (index, segment) in timeline
                             .mask_segments

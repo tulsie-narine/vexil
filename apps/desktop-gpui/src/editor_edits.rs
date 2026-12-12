@@ -1434,6 +1434,20 @@ pub fn reorder_overlay_track(
     true
 }
 
+pub fn place_overlay_track_on_top(
+    project: &mut ProjectConfiguration,
+    available: &[OverlayTrack],
+    track: OverlayTrack,
+) -> bool {
+    if !project.has_overlay_order() || available.contains(&track) {
+        return false;
+    }
+    let mut order = vec![track];
+    order.extend(project.resolved_overlay_order(available));
+    project.set_overlay_order(order);
+    true
+}
+
 pub fn reorder_track_lane(
     timeline: &mut TimelineConfiguration,
     kind: TrackKind,
@@ -6946,6 +6960,89 @@ mod style_image_tests {
                 mask
             ]
         );
+    }
+
+    #[test]
+    fn video_lanes_reorder_among_overlays_and_new_lanes_go_on_top() {
+        let mut project = project();
+        let timeline = project.timeline.as_mut().unwrap();
+        for track in [0, 1] {
+            timeline.video_segments.push(cap_project::VideoSegment {
+                start: 0.,
+                end: 4.,
+                track,
+                path: format!("content/videos/{track}.mp4"),
+                ..Default::default()
+            });
+        }
+        let image = cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Image,
+            track: 0,
+        };
+        let video = |track| cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Video,
+            track,
+        };
+        let available = [image, video(1), video(0)];
+        assert_eq!(project.overlay_tracks(), available);
+        assert!(reorder_overlay_track(&mut project, &available, video(0), 0));
+        assert_eq!(project.overlay_order(), [video(0), image, video(1)]);
+        assert_eq!(project.overlay_order, [image]);
+        assert!(delete_track_lane_and_order(
+            &mut project,
+            &available,
+            TrackKind::Video,
+            0,
+        ));
+        assert_eq!(
+            project.timeline.as_ref().unwrap().video_segments[0].track,
+            0
+        );
+        assert_eq!(project.overlay_order(), [image, video(0)]);
+        assert!(place_overlay_track_on_top(
+            &mut project,
+            &[image, video(0)],
+            video(1)
+        ));
+        assert_eq!(project.overlay_order(), [video(1), image, video(0)]);
+        assert!(!place_overlay_track_on_top(
+            &mut project,
+            &[video(1), image, video(0)],
+            video(1)
+        ));
+    }
+
+    #[test]
+    fn a_new_video_lane_rises_above_an_order_saved_before_videos_were_ordered() {
+        let mut project = project();
+        let image = cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Image,
+            track: 0,
+        };
+        let text = cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Text,
+            track: 0,
+        };
+        let old_video = cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Video,
+            track: 0,
+        };
+        let new_video = cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Video,
+            track: 1,
+        };
+        project.set_overlay_order(vec![image, text]);
+        let available = [text, image, old_video];
+        assert_eq!(
+            project.resolved_overlay_order(&available),
+            [image, text, old_video]
+        );
+        assert!(place_overlay_track_on_top(
+            &mut project,
+            &available,
+            new_video
+        ));
+        assert_eq!(project.overlay_order(), [new_video, image, text, old_video]);
     }
 
     #[test]

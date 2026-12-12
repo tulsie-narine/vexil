@@ -1211,6 +1211,7 @@ impl TrackKind {
             Self::Image => OverlayTrackKind::Image,
             Self::Text => OverlayTrackKind::Text,
             Self::Shape => OverlayTrackKind::Shape,
+            Self::Video => OverlayTrackKind::Video,
             _ => return None,
         };
         Some(OverlayTrack { kind, track })
@@ -1486,6 +1487,7 @@ impl TrackRow {
             OverlayTrackKind::Image => TrackKind::Image,
             OverlayTrackKind::Text => TrackKind::Text,
             OverlayTrackKind::Shape => TrackKind::Shape,
+            OverlayTrackKind::Video => TrackKind::Video,
         };
         Self {
             kind,
@@ -1943,6 +1945,7 @@ fn build_rows(
         (TrackKind::Text, &model.text, lanes.text),
         (TrackKind::Shape, &model.shape, lanes.shape),
         (TrackKind::Image, &model.image, lanes.image),
+        (TrackKind::Video, &model.video, lanes.video),
         (TrackKind::Mask, &model.mask, lanes.mask),
     ] {
         overlay_tracks.extend(
@@ -1957,12 +1960,6 @@ fn build_rows(
             .into_iter()
             .map(TrackRow::from_overlay_track),
     );
-    for lane in (0..lane_count(&model.video).max(lanes.video)).rev() {
-        rows.push(TrackRow {
-            kind: TrackKind::Video,
-            lane,
-        });
-    }
     for lane in (0..lane_count(&model.audio).max(lanes.audio)).rev() {
         rows.push(TrackRow {
             kind: TrackKind::Audio,
@@ -7140,6 +7137,69 @@ mod tests {
 #[cfg(test)]
 mod style_image_tests {
     use super::*;
+
+    #[test]
+    fn video_lanes_take_their_place_in_the_overlay_rows() {
+        let json = |order: serde_json::Value| {
+            serde_json::from_value::<ProjectConfiguration>(serde_json::json!({
+                "overlayOrderWithShapes": order,
+                "timeline": {
+                    "segments": [{"start": 0, "end": 20, "timescale": 1}],
+                    "zoomSegments": [],
+                    "textSegments": [{"start": 1, "end": 5, "track": 0, "content": "Text"}],
+                    "imageSegments": [{"start": 1, "end": 5, "track": 0, "path": "image.png"}],
+                    "videoSegments": [
+                        {"start": 1, "end": 5, "track": 0, "path": "a.mp4"},
+                        {"start": 1, "end": 5, "track": 1, "path": "b.mp4"}
+                    ]
+                }
+            }))
+            .unwrap()
+        };
+        let rows = |project: &ProjectConfiguration| {
+            TimelineModel::build(project, false, false)
+                .rows
+                .iter()
+                .filter(|row| {
+                    matches!(
+                        row.kind,
+                        TrackKind::Text | TrackKind::Image | TrackKind::Video | TrackKind::Audio
+                    )
+                })
+                .map(|row| (row.kind, row.lane))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            rows(&json(serde_json::json!([]))),
+            [
+                (TrackKind::Text, 0),
+                (TrackKind::Image, 0),
+                (TrackKind::Video, 1),
+                (TrackKind::Video, 0)
+            ]
+        );
+        assert_eq!(
+            rows(&json(serde_json::json!([
+                {"kind": "video", "track": 0},
+                {"kind": "text", "track": 0},
+                {"kind": "video", "track": 1},
+                {"kind": "image", "track": 0}
+            ]))),
+            [
+                (TrackKind::Video, 0),
+                (TrackKind::Text, 0),
+                (TrackKind::Video, 1),
+                (TrackKind::Image, 0)
+            ]
+        );
+        assert_eq!(
+            TrackKind::Video.overlay_track(1),
+            Some(OverlayTrack {
+                kind: OverlayTrackKind::Video,
+                track: 1
+            })
+        );
+    }
 
     #[test]
     fn timeline_rows_follow_the_saved_overlay_order() {

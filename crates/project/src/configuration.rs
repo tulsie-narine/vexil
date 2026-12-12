@@ -3883,6 +3883,7 @@ pub enum OverlayTrackKind {
     Image,
     Text,
     Shape,
+    Video,
 }
 
 impl OverlayTrackKind {
@@ -3890,7 +3891,7 @@ impl OverlayTrackKind {
     /// project whose `overlayOrder` names any other kind, so newer kinds are
     /// kept out of that field.
     pub fn is_legacy(self) -> bool {
-        !matches!(self, Self::Shape)
+        !matches!(self, Self::Shape | Self::Video)
     }
 }
 
@@ -4232,10 +4233,19 @@ impl ProjectConfiguration {
 
     pub fn resolved_overlay_order(&self, available: &[OverlayTrack]) -> Vec<OverlayTrack> {
         let saved = self.overlay_order();
+        let videos_unsaved = !saved.is_empty()
+            && !saved
+                .iter()
+                .any(|track| track.kind == OverlayTrackKind::Video);
         let mut ordered = Vec::with_capacity(available.len());
+        let mut bottom = Vec::new();
         for track in available {
-            if !saved.contains(track) && !ordered.contains(track) {
-                ordered.push(*track);
+            if !saved.contains(track) && !ordered.contains(track) && !bottom.contains(track) {
+                if videos_unsaved && track.kind == OverlayTrackKind::Video {
+                    bottom.push(*track);
+                } else {
+                    ordered.push(*track);
+                }
             }
         }
         for track in saved {
@@ -4243,6 +4253,7 @@ impl ProjectConfiguration {
                 ordered.push(*track);
             }
         }
+        ordered.extend(bottom);
         ordered
     }
 
@@ -4272,6 +4283,14 @@ impl ProjectConfiguration {
                 OverlayTrackKind::Image,
                 timeline
                     .image_segments
+                    .iter()
+                    .map(|segment| segment.track)
+                    .collect::<Vec<_>>(),
+            ),
+            (
+                OverlayTrackKind::Video,
+                timeline
+                    .video_segments
                     .iter()
                     .map(|segment| segment.track)
                     .collect::<Vec<_>>(),
@@ -7938,6 +7957,87 @@ mod overlay_order_tests {
         current.set_overlay_order(vec![text, shape]);
         let applied = current.with_preset(ProjectConfiguration::default());
         assert_eq!(applied.overlay_order(), [text, shape]);
+    }
+
+    fn video_project(order: serde_json::Value) -> ProjectConfiguration {
+        serde_json::from_value(serde_json::json!({
+            "timeline": {
+                "segments": [{"start": 0, "end": 10, "timescale": 1}],
+                "zoomSegments": [],
+                "imageSegments": [{"start": 0.0, "end": 2.0, "path": "a.png"}],
+                "videoSegments": [
+                    {"start": 0.0, "end": 2.0, "path": "a.mp4"},
+                    {"start": 0.0, "end": 2.0, "path": "b.mp4", "track": 1}
+                ]
+            },
+            "overlayOrder": order
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn video_lanes_join_the_default_stack_below_images() {
+        let project = video_project(serde_json::json!([]));
+        assert_eq!(
+            project.overlay_tracks(),
+            [
+                layer(OverlayTrackKind::Image, 0),
+                layer(OverlayTrackKind::Video, 1),
+                layer(OverlayTrackKind::Video, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn old_orders_without_videos_keep_videos_at_the_bottom() {
+        let project = video_project(serde_json::json!([{"kind": "image", "track": 0}]));
+        assert_eq!(
+            project.overlay_tracks(),
+            [
+                layer(OverlayTrackKind::Image, 0),
+                layer(OverlayTrackKind::Video, 1),
+                layer(OverlayTrackKind::Video, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn video_order_roundtrips_outside_the_legacy_field() {
+        let mut project = video_project(serde_json::json!([]));
+        let image = layer(OverlayTrackKind::Image, 0);
+        let low = layer(OverlayTrackKind::Video, 0);
+        let high = layer(OverlayTrackKind::Video, 1);
+        project.set_overlay_order(vec![low, image, high]);
+        assert_eq!(project.overlay_order, [image]);
+        let json = serde_json::to_value(&project).unwrap();
+        assert_eq!(
+            json["overlayOrderWithShapes"][0],
+            serde_json::json!({"kind": "video", "track": 0})
+        );
+        let restored: ProjectConfiguration = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.overlay_tracks(), [low, image, high]);
+        let legacy = json_without_new_order(&restored);
+        assert_eq!(legacy.overlay_tracks(), [image, high, low]);
+    }
+
+    fn json_without_new_order(project: &ProjectConfiguration) -> ProjectConfiguration {
+        let mut json = serde_json::to_value(project).unwrap();
+        json.as_object_mut()
+            .unwrap()
+            .remove("overlayOrderWithShapes");
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn a_new_video_lane_rises_above_a_saved_video_order() {
+        let mut project = video_project(serde_json::json!([]));
+        let image = layer(OverlayTrackKind::Image, 0);
+        let low = layer(OverlayTrackKind::Video, 0);
+        project.set_overlay_order(vec![image, low]);
+        assert_eq!(
+            project.overlay_tracks(),
+            [layer(OverlayTrackKind::Video, 1), image, low]
+        );
     }
 }
 

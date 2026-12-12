@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 const WORKING_PULSE: Duration = Duration::from_millis(1400);
 
 impl EditorWindow {
-    pub(super) fn render_magic_wand(&self, labels: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_magic_wand(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = self.theme;
         let editor = theme.editor;
         let working = self.magic_wand_pending.is_some();
@@ -19,12 +19,13 @@ impl EditorWindow {
         });
         let chip = div()
             .id("transport-magic-wand")
+            .role(gpui::Role::Button)
+            .aria_label(tr::editor::window::magic_wand::label())
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(6.))
-            .h(px(28.))
-            .px(px(9.))
+            .justify_center()
+            .size(px(28.))
             .rounded(px(9.))
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
@@ -54,22 +55,20 @@ impl EditorWindow {
             })
             .tooltip_show_delay(ui::TOOLTIP_SHOW_DELAY)
             .tooltip(move |_, cx| {
-                ui::Tooltip::new(&theme, tr::editor::window::magic_wand::tooltip()).view(cx)
+                let text = if working {
+                    tr::editor::window::magic_wand::working()
+                } else {
+                    tr::editor::window::magic_wand::tooltip()
+                };
+                ui::Tooltip::new(&theme, text).view(cx)
             })
             .child(
                 svg()
                     .path("icons/sparkles.svg")
-                    .size(px(14.))
+                    .size(px(15.))
                     .flex_none()
                     .text_color(ink),
-            )
-            .when(labels, |this| {
-                this.child(if working {
-                    tr::editor::window::magic_wand::working()
-                } else {
-                    tr::editor::window::magic_wand::label()
-                })
-            });
+            );
         if !working || cx.reduce_motion() {
             return chip.into_any_element();
         }

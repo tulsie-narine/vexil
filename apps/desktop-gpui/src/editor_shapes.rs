@@ -911,6 +911,18 @@ impl EditorWindow {
                             && contains(CanvasSelection::Mask(index))
                     })
             }
+            cap_project::OverlayTrackKind::Video => {
+                timeline
+                    .video_segments
+                    .iter()
+                    .enumerate()
+                    .any(|(index, segment)| {
+                        segment.track == above.track
+                            && segment.is_active_at(time)
+                            && segment.opacity > 0.
+                            && contains(CanvasSelection::Video(index))
+                    })
+            }
             cap_project::OverlayTrackKind::Shape => false,
         })
     }
