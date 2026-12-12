@@ -148,6 +148,8 @@ media = "Archivos multimedia"
 video = "Archivos de vídeo"
 
 [import.progress]
+loading = "Cargando…"
+loading_percent = "Cargando… {percent} %"
 analyzing = "Analizando el archivo de vídeo..."
 complete = "¡Importación completada!"
 converting = "Convirtiendo el vídeo... {percent} %"
@@ -824,7 +826,6 @@ import_error = "No se pudo importar el clip: {message}"
 import_error_title = "Error de importación"
 import_existing = "Grabación existente"
 import_mp4 = "Vídeo MP4…"
-importing = "Importando…"
 mp4_filter = "Vídeo MP4"
 record = "Grabar"
 removed_media = "{name} (clips eliminados)"
@@ -1624,6 +1625,7 @@ failed = "No se pudo obtener este fotograma: {error}"
 tooltip = "Usar este fotograma como imagen"
 
 [editor.window.header]
+save_as = "Guardar como…"
 delete_recording = "Eliminar grabación"
 export = "Exportar"
 open_bundle = "Abrir paquete de la grabación"
@@ -1713,7 +1715,17 @@ not_saved_message = "{error}\n\nTu título sigue en el editor. Intenta guardarlo
 read_failed = "No se pudo leer el título de la grabación de {path}: {error}"
 save_failed = "No se pudo guardar el título de la grabación de {path}: {error}"
 
+[editor.window.save]
+copy_failed = "No se pudo guardar el proyecto: {error}"
+exists = "Ya existe un proyecto con ese nombre ahí"
+inside_project = "Un proyecto no se puede guardar dentro de sí mismo"
+same_project = "Elige otro nombre u otra carpeta para guardar una copia"
+saved = "Guardado"
+saving = "Guardando…"
+
 [editor.window.track]
+reorder = "Arrastra para reordenar"
+reorder_layer = "Arrastra para cambiar las capas. Las filas superiores quedan delante."
 clear_all = "Borrar todo"
 delete = "Eliminar"
 

@@ -27,9 +27,9 @@
 use cap_project::{
     AudioTrackSegment, Camera3DProperties, Camera3DSegment, CaptionTrackSegment,
     ClipSpeedAudioMode, CursorClickEvent, KeyboardTrackSegment, MaskKind, MaskSegment,
-    OverlayTrack, ProjectConfiguration, SceneMode, SceneSegment, ShapeSegment, TextSegment,
-    TimelineConfiguration, TimelineSegment, VideoSegment, VoiceEq, XY, ZoomSegment,
-    mask_effect_contract,
+    OverlayTrack, OverlayTrackKind, ProjectConfiguration, SceneMode, SceneSegment, ShapeSegment,
+    StackLayer, TextSegment, TimelineConfiguration, TimelineSegment, VideoSegment, VoiceEq, XY,
+    ZoomSegment, mask_effect_contract,
 };
 
 use cap_project::auto_zoom::auto_zoom_segments;
@@ -1386,16 +1386,19 @@ pub fn delete_track_lane_and_order(
     kind: TrackKind,
     lane: u32,
 ) -> bool {
-    let next_order = kind.overlay_track(lane).map(|deleted| {
+    let next_stack = kind.overlay_track(lane).map(|deleted| {
         project
-            .resolved_overlay_order(available)
+            .resolved_layer_stack(available)
             .into_iter()
-            .filter(|track| *track != deleted)
-            .map(|mut track| {
-                if track.kind == deleted.kind && track.track > deleted.track {
+            .filter(|layer| *layer != StackLayer::Overlay(deleted))
+            .map(|layer| match layer {
+                StackLayer::Overlay(mut track)
+                    if track.kind == deleted.kind && track.track > deleted.track =>
+                {
                     track.track -= 1;
+                    StackLayer::Overlay(track)
                 }
-                track
+                layer => layer,
             })
             .collect::<Vec<_>>()
     });
@@ -1403,34 +1406,79 @@ pub fn delete_track_lane_and_order(
         .timeline
         .as_mut()
         .is_some_and(|timeline| delete_track_lane(timeline, kind, lane));
-    let order_changed = next_order.is_some_and(|order| {
-        if project.overlay_order() == order.as_slice() {
+    let order_changed = next_stack.is_some_and(|stack| {
+        let mut next = project.clone();
+        next.set_layer_stack(&stack);
+        if project.overlay_order() == next.overlay_order()
+            && project.overlays_behind_main_video == next.overlays_behind_main_video
+        {
             false
         } else {
-            project.set_overlay_order(order);
+            project.set_layer_stack(&stack);
             true
         }
     });
     timeline_changed || order_changed
 }
 
-pub fn reorder_overlay_track(
+/// The indices `from` may move to once it is lifted out of `stack`: masks
+/// stay above the main video.
+pub fn layer_stack_targets(
+    stack: &[StackLayer],
+    from: StackLayer,
+) -> Option<std::ops::RangeInclusive<usize>> {
+    if !stack.contains(&from) {
+        return None;
+    }
+    let remaining = stack
+        .iter()
+        .copied()
+        .filter(|layer| *layer != from)
+        .collect::<Vec<_>>();
+    let range = match from {
+        StackLayer::MainVideo => {
+            let lowest_mask = remaining
+                .iter()
+                .rposition(is_mask_layer)
+                .map_or(0, |index| index + 1);
+            lowest_mask..=remaining.len()
+        }
+        layer if is_mask_layer(&layer) => {
+            let main = remaining
+                .iter()
+                .position(|layer| *layer == StackLayer::MainVideo)
+                .unwrap_or(remaining.len());
+            0..=main
+        }
+        _ => 0..=remaining.len(),
+    };
+    Some(range)
+}
+
+fn is_mask_layer(layer: &StackLayer) -> bool {
+    matches!(layer, StackLayer::Overlay(track) if track.kind == OverlayTrackKind::Mask)
+}
+
+pub fn reorder_layer_stack(
     project: &mut ProjectConfiguration,
     available: &[OverlayTrack],
-    from: OverlayTrack,
+    from: StackLayer,
     target_index: usize,
 ) -> bool {
-    let mut order = project.resolved_overlay_order(available);
-    let Some(from_index) = order.iter().position(|track| *track == from) else {
+    let current = project.resolved_layer_stack(available);
+    let Some(targets) = layer_stack_targets(&current, from) else {
         return false;
     };
-    let moved = order.remove(from_index);
-    let target_index = target_index.min(order.len());
-    order.insert(target_index, moved);
-    if order == project.resolved_overlay_order(available) {
+    let mut stack = current
+        .iter()
+        .copied()
+        .filter(|layer| *layer != from)
+        .collect::<Vec<_>>();
+    stack.insert(target_index.clamp(*targets.start(), *targets.end()), from);
+    if stack == current {
         return false;
     }
-    project.set_overlay_order(order);
+    project.set_layer_stack(&stack);
     true
 }
 
@@ -6902,7 +6950,12 @@ mod style_image_tests {
             track: 1,
         };
         let available = [text, top_shape, shape];
-        assert!(reorder_overlay_track(&mut project, &available, shape, 0));
+        assert!(reorder_layer_stack(
+            &mut project,
+            &available,
+            StackLayer::Overlay(shape),
+            0
+        ));
         assert_eq!(project.overlay_order(), [shape, text, top_shape]);
         assert_eq!(project.overlay_order, [text]);
         assert!(delete_track_lane_and_order(
@@ -6937,7 +6990,12 @@ mod style_image_tests {
         let available = [text, image, mask];
         project.timeline.as_mut().unwrap().image_segments[0].track = 2;
 
-        assert!(reorder_overlay_track(&mut project, &available, image, 0));
+        assert!(reorder_layer_stack(
+            &mut project,
+            &available,
+            StackLayer::Overlay(image),
+            0
+        ));
         assert_eq!(project.overlay_order, [image, text, mask]);
         assert!(delete_track_lane_and_order(
             &mut project,
@@ -6985,7 +7043,12 @@ mod style_image_tests {
         };
         let available = [image, video(1), video(0)];
         assert_eq!(project.overlay_tracks(), available);
-        assert!(reorder_overlay_track(&mut project, &available, video(0), 0));
+        assert!(reorder_layer_stack(
+            &mut project,
+            &available,
+            StackLayer::Overlay(video(0)),
+            0
+        ));
         assert_eq!(project.overlay_order(), [video(0), image, video(1)]);
         assert_eq!(project.overlay_order, [image]);
         assert!(delete_track_lane_and_order(
@@ -7010,6 +7073,114 @@ mod style_image_tests {
             &[video(1), image, video(0)],
             video(1)
         ));
+    }
+
+    #[test]
+    fn a_single_overlay_lane_moves_behind_the_main_video_and_back() {
+        let mut project = project();
+        let video = cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Video,
+            track: 0,
+        };
+        let available = [video];
+        assert_eq!(
+            project.resolved_layer_stack(&available),
+            [StackLayer::Overlay(video), StackLayer::MainVideo]
+        );
+        assert!(reorder_layer_stack(
+            &mut project,
+            &available,
+            StackLayer::Overlay(video),
+            1
+        ));
+        assert!(project.is_behind_main_video(video));
+        assert_eq!(
+            project.resolved_layer_stack(&available),
+            [StackLayer::MainVideo, StackLayer::Overlay(video)]
+        );
+        assert!(!reorder_layer_stack(
+            &mut project,
+            &available,
+            StackLayer::Overlay(video),
+            1
+        ));
+        assert!(reorder_layer_stack(
+            &mut project,
+            &available,
+            StackLayer::MainVideo,
+            1
+        ));
+        assert!(!project.is_behind_main_video(video));
+    }
+
+    #[test]
+    fn masks_cannot_be_dragged_behind_the_main_video() {
+        let mask = StackLayer::Overlay(cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Mask,
+            track: 0,
+        });
+        let text = StackLayer::Overlay(cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Text,
+            track: 0,
+        });
+        let stack = [text, mask, StackLayer::MainVideo];
+        assert_eq!(layer_stack_targets(&stack, mask), Some(0..=1));
+        assert_eq!(
+            layer_stack_targets(&stack, StackLayer::MainVideo),
+            Some(2..=2)
+        );
+        assert_eq!(layer_stack_targets(&stack, text), Some(0..=2));
+
+        let mut project = project();
+        let available = [cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Mask,
+            track: 0,
+        }];
+        assert!(!reorder_layer_stack(&mut project, &available, mask, 1));
+        assert!(!reorder_layer_stack(
+            &mut project,
+            &available,
+            StackLayer::MainVideo,
+            0
+        ));
+    }
+
+    #[test]
+    fn deleting_a_lane_renumbers_the_layers_behind_the_main_video() {
+        let mut project = project();
+        let timeline = project.timeline.as_mut().unwrap();
+        for track in [0, 1] {
+            timeline.video_segments.push(cap_project::VideoSegment {
+                start: 0.,
+                end: 4.,
+                track,
+                path: format!("content/videos/{track}.mp4"),
+                ..Default::default()
+            });
+        }
+        let video = |track| cap_project::OverlayTrack {
+            kind: cap_project::OverlayTrackKind::Video,
+            track,
+        };
+        let available = [video(1), video(0)];
+        assert!(reorder_layer_stack(
+            &mut project,
+            &available,
+            StackLayer::Overlay(video(1)),
+            2
+        ));
+        assert_eq!(project.overlays_behind_main_video, [video(1)]);
+        assert!(delete_track_lane_and_order(
+            &mut project,
+            &available,
+            TrackKind::Video,
+            0,
+        ));
+        assert_eq!(project.overlays_behind_main_video, [video(0)]);
+        assert_eq!(
+            project.resolved_layer_stack(&[video(0)]),
+            [StackLayer::MainVideo, StackLayer::Overlay(video(0))]
+        );
     }
 
     #[test]

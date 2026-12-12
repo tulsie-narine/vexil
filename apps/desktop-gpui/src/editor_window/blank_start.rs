@@ -506,9 +506,9 @@ impl EditorWindow {
                     .text_color(gpui::white()),
             )
             .child(if self.clip_import_running() {
-                tr::editor::clips::importing()
+                SharedString::from(self.clips.import_label())
             } else {
-                tr::editor::clips::import()
+                SharedString::new_static(tr::editor::clips::import())
             });
         if self.clip_import_running() {
             return button.cursor_default().opacity(0.6).into_any_element();

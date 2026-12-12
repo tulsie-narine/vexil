@@ -491,6 +491,7 @@ pub(crate) struct ClipsState {
     /// `importing`.
     importing: bool,
     import_cancelled: Option<Arc<AtomicBool>>,
+    import_progress: Option<crate::import::LoadingProgress>,
     import_reload_subscription: Option<gpui::Subscription>,
     prepared_mp4_import: Option<PreparedMp4Import>,
     /// `editingIndex`.
@@ -514,6 +515,7 @@ impl Default for ClipsState {
             import_menu: None,
             importing: false,
             import_cancelled: None,
+            import_progress: None,
             import_reload_subscription: None,
             prepared_mp4_import: None,
             editing: None,
@@ -535,6 +537,13 @@ impl ClipsState {
 
     pub(crate) fn is_importing(&self) -> bool {
         self.importing
+    }
+
+    pub(crate) fn import_label(&self) -> String {
+        match &self.import_progress {
+            Some(progress) => progress.label(),
+            None => crate::import::loading_label(None),
+        }
     }
 
     /// The clip whose name is being edited, and the input holding the draft.
@@ -871,9 +880,9 @@ impl EditorWindow {
                     ui::EditorButton::plain(&theme, "clips-import")
                         .left_icon("icons/circle-plus.svg")
                         .label(if importing {
-                            tr::editor::clips::importing()
+                            SharedString::from(self.clips.import_label())
                         } else {
-                            tr::editor::clips::import()
+                            SharedString::new_static(tr::editor::clips::import())
                         })
                         .disabled(importing)
                         .pressed(self.clips.import_menu.is_some())
@@ -1483,6 +1492,7 @@ impl EditorWindow {
             return;
         };
         self.clips.importing = true;
+        self.clips.import_progress = None;
         cx.notify();
 
         let target = self.project_path.clone();
@@ -1532,10 +1542,13 @@ impl EditorWindow {
         let cancelled = Arc::new(AtomicBool::new(false));
         self.clips.import_cancelled = Some(cancelled.clone());
         self.clips.importing = true;
+        let progress = crate::import::LoadingProgress::new();
+        self.clips.import_progress = Some(progress.clone());
         cx.notify();
         let target = self.project_path.clone();
         let in_flight = crate::import::InFlightImport::begin();
         let worker_cancelled = cancelled.clone();
+        let worker_progress = progress.clone();
         let config = self.project.clone();
         let (send, receive) = flume::bounded(1);
         let worker = std::thread::Builder::new()
@@ -1548,9 +1561,13 @@ impl EditorWindow {
                     &config,
                     worker_cancelled,
                     in_flight,
+                    worker_progress,
                 );
                 let _ = send.send(result);
             });
+        if worker.is_ok() {
+            self.watch_import_progress(progress, cx);
+        }
         if let Err(error) = worker {
             self.clips.import_cancelled = None;
             self.clips.importing = false;
@@ -1598,6 +1615,41 @@ impl EditorWindow {
             });
             if let Some(error) = completion {
                 show_import_error(&error);
+            }
+        })
+        .detach();
+    }
+
+    fn watch_import_progress(
+        &mut self,
+        progress: crate::import::LoadingProgress,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let mut shown = progress.percent();
+            loop {
+                cx.background_executor()
+                    .timer(crate::import::LOADING_REFRESH)
+                    .await;
+                let percent = progress.percent();
+                let watching = this
+                    .update(cx, |this, cx| {
+                        let current = this.clips.importing
+                            && this
+                                .clips
+                                .import_progress
+                                .as_ref()
+                                .is_some_and(|current| current.same(&progress));
+                        if current && percent != shown {
+                            cx.notify();
+                        }
+                        current
+                    })
+                    .unwrap_or(false);
+                if !watching {
+                    break;
+                }
+                shown = percent;
             }
         })
         .detach();
@@ -1758,6 +1810,7 @@ impl PreparedMp4Import {
         config: &ProjectConfiguration,
         cancelled: Arc<AtomicBool>,
         in_flight: crate::import::InFlightImport,
+        progress: crate::import::LoadingProgress,
     ) -> Result<Self, String> {
         if cancelled.load(Ordering::Acquire) {
             return Err(tr::editor::clips::error::cancelled().to_string());
@@ -1799,6 +1852,7 @@ impl PreparedMp4Import {
             &audio_path,
             &target,
             &cancelled,
+            &|fraction| progress.report(fraction),
         )?;
         let duration = get_video_duration_secs(&display_path)?;
         if !duration.is_finite() || duration <= 0.0 {
@@ -3859,6 +3913,7 @@ mod tests {
                 &self.config,
                 cancelled,
                 crate::import::InFlightImport::begin(),
+                crate::import::LoadingProgress::new(),
             )
             .unwrap()
         }
@@ -4013,6 +4068,7 @@ mod tests {
                 &fixture.config,
                 Arc::new(AtomicBool::new(false)),
                 crate::import::InFlightImport::begin(),
+                crate::import::LoadingProgress::new(),
             );
             assert!(result.is_err(), "corrupt {kind:?} was accepted");
             assert_eq!(fixture.project_bytes(), before);
@@ -4048,6 +4104,7 @@ mod tests {
             &fixture.config,
             Arc::new(AtomicBool::new(false)),
             crate::import::InFlightImport::begin(),
+            crate::import::LoadingProgress::new(),
         );
         assert!(result.is_err());
         assert_eq!(fixture.project_bytes(), before);
@@ -4081,6 +4138,7 @@ mod tests {
             &fixture.config,
             Arc::new(AtomicBool::new(false)),
             crate::import::InFlightImport::begin(),
+            crate::import::LoadingProgress::new(),
         );
         assert!(result.is_err());
         assert_eq!(fixture.project_bytes(), before);
@@ -4152,6 +4210,7 @@ mod tests {
             &config,
             Arc::new(AtomicBool::new(false)),
             crate::import::InFlightImport::begin(),
+            crate::import::LoadingProgress::new(),
         )
         .unwrap();
         let committed = prepared.commit(&config).unwrap();
@@ -4181,6 +4240,7 @@ mod tests {
             &config,
             Arc::new(AtomicBool::new(false)),
             crate::import::InFlightImport::begin(),
+            crate::import::LoadingProgress::new(),
         )
         .unwrap();
         prepared.commit(&config).unwrap();

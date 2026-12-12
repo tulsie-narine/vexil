@@ -7989,7 +7989,7 @@ mod style_image_tests {
         let frames = DecodedSegmentFrames {
             screen_size: XY::new(160, 90),
             screen_frame: Some(DecodedFrame::new(
-                [0, 0, 255, 255].repeat(160 * 90),
+                [255, 255, 255, 255].repeat(160 * 90),
                 160,
                 90,
             )),
@@ -8014,13 +8014,28 @@ mod style_image_tests {
             kind: OverlayTrackKind::Image,
             track: 0,
         };
-        for (order, video_on_top) in [
-            (Vec::new(), false),
-            (vec![video, image], true),
-            (vec![image, video], false),
+        let white = |[r, g, b, _]: [u8; 4]| r > 200 && g > 200 && b > 200;
+        let overlay = |layer| cap_project::StackLayer::Overlay(layer);
+        let main = cap_project::StackLayer::MainVideo;
+        for (stack, centre_colour) in [
+            (Vec::new(), "green"),
+            (vec![overlay(video), overlay(image), main], "red"),
+            (vec![overlay(image), overlay(video), main], "green"),
+            (vec![overlay(video), main, overlay(image)], "red"),
+            (vec![main, overlay(image), overlay(video)], "white"),
+            (vec![main, overlay(video), overlay(image)], "white"),
         ] {
             let mut project = project.clone();
-            project.set_overlay_order(order);
+            if !stack.is_empty() {
+                project.set_layer_stack(&stack);
+            }
+            let behind_main = stack.first() == Some(&main);
+            if behind_main {
+                project.background.padding = 40.0;
+                let timeline = project.timeline.as_mut().expect("timeline");
+                timeline.video_segments[0].size = XY::new(0.9, 0.95);
+                timeline.image_segments[0].size = XY::new(0.9, 0.95);
+            }
             let shared_project = Arc::new(project);
             let mut layers = RendererLayers::new(&constants.device, &constants.queue);
             let mut renderer = FrameRenderer::new(&constants);
@@ -8041,10 +8056,19 @@ mod style_image_tests {
                 .await
                 .expect("still frame");
             let centre = pixel(&still, 80, 45);
-            if video_on_top {
-                assert!(red(centre), "video on top: {centre:?}");
-            } else {
-                assert!(green(centre), "image on top: {centre:?}");
+            match centre_colour {
+                "red" => assert!(red(centre), "video on top: {centre:?}"),
+                "green" => assert!(green(centre), "image on top: {centre:?}"),
+                _ => assert!(white(centre), "main video on top: {centre:?}"),
+            }
+            if behind_main {
+                let around = pixel(&still, 80, 5);
+                let expected = if stack[1] == overlay(image) {
+                    green(around)
+                } else {
+                    red(around)
+                };
+                assert!(expected, "overlay around the framed video: {around:?}");
             }
             layers.set_video_overlay_mode(VideoOverlayMode::Export);
             let export = match renderer
@@ -11509,7 +11533,13 @@ impl RendererLayers {
             return false;
         }
         let mut overlay_below = false;
-        for overlay in uniforms.project.overlay_tracks().into_iter().rev() {
+        for overlay in uniforms
+            .project
+            .overlay_tracks()
+            .into_iter()
+            .rev()
+            .filter(|overlay| !uniforms.project.is_behind_main_video(*overlay))
+        {
             match overlay.kind {
                 OverlayTrackKind::Image => {
                     overlay_below |= overlays.images.has_track(overlay.track)
@@ -11596,6 +11626,9 @@ impl RendererLayers {
                 session.current_texture_view(),
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             );
+        }
+        if parts.background {
+            self.render_overlays_behind_main_video(&mut passes, session, uniforms, render_display);
         }
         if parts.content {
             self.render_content(device, &mut passes, session, uniforms, render_display);
@@ -11869,47 +11902,21 @@ impl RendererLayers {
                                 .render(device, queue, session, passes.encoder(), mask);
                         }
                     }
-                    OverlayTrackKind::Image
-                        if parts.overlays
-                            && render_display
-                            && overlays.images.has_track(overlay.track) =>
-                    {
-                        overlays.images.render_track(
-                            passes.pass(session.current_texture_view(), load),
-                            overlay.track,
-                        );
-                    }
+                    OverlayTrackKind::Mask => {}
                     OverlayTrackKind::Text
-                        if parts.overlays && overlays.text.has_track(overlay.track) =>
-                    {
-                        overlays.text.render_track(
-                            passes.pass(session.current_texture_view(), load),
-                            overlay.track,
-                        );
-                    }
-                    OverlayTrackKind::Shape
-                        if parts.overlays && overlays.shapes.has_track(overlay.track) =>
-                    {
-                        overlays.shapes.render_track(
-                            passes.pass(session.current_texture_view(), load),
-                            overlay.track,
-                        );
-                    }
-                    OverlayTrackKind::Video
-                        if parts.overlays
-                            && render_display
-                            && overlays.videos.has_track(overlay.track) =>
-                    {
-                        overlays.videos.render_track(
-                            passes.pass(session.current_texture_view(), load),
-                            overlay.track,
-                        );
-                    }
-                    OverlayTrackKind::Mask
-                    | OverlayTrackKind::Text
                     | OverlayTrackKind::Image
                     | OverlayTrackKind::Shape
-                    | OverlayTrackKind::Video => {}
+                    | OverlayTrackKind::Video => {
+                        if parts.overlays && !uniforms.project.is_behind_main_video(overlay) {
+                            Self::render_overlay_track(
+                                overlays,
+                                passes,
+                                session,
+                                overlay,
+                                render_display,
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -11926,6 +11933,71 @@ impl RendererLayers {
                     .captions
                     .render(passes.pass(session.current_texture_view(), load));
             }
+        }
+    }
+
+    fn render_overlays_behind_main_video(
+        &self,
+        passes: &mut LayerPasses<'_>,
+        session: &mut RenderSession,
+        uniforms: &ProjectUniforms,
+        render_display: bool,
+    ) {
+        let Some(overlays) = &self.overlays else {
+            return;
+        };
+        if uniforms.project.overlays_behind_main_video.is_empty() {
+            return;
+        }
+        for overlay in uniforms.project.overlay_tracks().into_iter().rev() {
+            if uniforms.project.is_behind_main_video(overlay) {
+                Self::render_overlay_track(overlays, passes, session, overlay, render_display);
+            }
+        }
+    }
+
+    fn render_overlay_track(
+        overlays: &OverlayLayers,
+        passes: &mut LayerPasses<'_>,
+        session: &mut RenderSession,
+        overlay: cap_project::OverlayTrack,
+        render_display: bool,
+    ) {
+        let load = wgpu::LoadOp::Load;
+        match overlay.kind {
+            OverlayTrackKind::Image
+                if render_display && overlays.images.has_track(overlay.track) =>
+            {
+                overlays.images.render_track(
+                    passes.pass(session.current_texture_view(), load),
+                    overlay.track,
+                );
+            }
+            OverlayTrackKind::Text if overlays.text.has_track(overlay.track) => {
+                overlays.text.render_track(
+                    passes.pass(session.current_texture_view(), load),
+                    overlay.track,
+                );
+            }
+            OverlayTrackKind::Shape if overlays.shapes.has_track(overlay.track) => {
+                overlays.shapes.render_track(
+                    passes.pass(session.current_texture_view(), load),
+                    overlay.track,
+                );
+            }
+            OverlayTrackKind::Video
+                if render_display && overlays.videos.has_track(overlay.track) =>
+            {
+                overlays.videos.render_track(
+                    passes.pass(session.current_texture_view(), load),
+                    overlay.track,
+                );
+            }
+            OverlayTrackKind::Mask
+            | OverlayTrackKind::Text
+            | OverlayTrackKind::Image
+            | OverlayTrackKind::Shape
+            | OverlayTrackKind::Video => {}
         }
     }
 }

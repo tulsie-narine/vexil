@@ -857,9 +857,13 @@ impl EditorWindow {
         let Some(timeline) = self.project.timeline.as_ref() else {
             return false;
         };
-        let order = self.project.overlay_tracks();
-        let Some(position) = order.iter().position(|candidate| {
-            candidate.kind == cap_project::OverlayTrackKind::Shape && candidate.track == track
+        let stack = self.project.layer_stack();
+        let Some(position) = stack.iter().position(|candidate| {
+            *candidate
+                == cap_project::StackLayer::Overlay(cap_project::OverlayTrack {
+                    kind: cap_project::OverlayTrackKind::Shape,
+                    track,
+                })
         }) else {
             return false;
         };
@@ -872,7 +876,27 @@ impl EditorWindow {
                     && point.y <= rect.y + rect.h
             })
         };
-        order[..position].iter().any(|above| match above.kind {
+        let main_video_covers = || {
+            (self.show_display() && contains(CanvasSelection::Display))
+                || (self.show_camera() && contains(CanvasSelection::Camera))
+        };
+        stack[..position].iter().any(|layer| {
+            let above = match layer {
+                cap_project::StackLayer::MainVideo => return main_video_covers(),
+                cap_project::StackLayer::Overlay(above) => above,
+            };
+            self.overlay_covers(timeline, above, time, &contains)
+        })
+    }
+
+    fn overlay_covers(
+        &self,
+        timeline: &cap_project::TimelineConfiguration,
+        above: &cap_project::OverlayTrack,
+        time: f64,
+        contains: &dyn Fn(CanvasSelection) -> bool,
+    ) -> bool {
+        match above.kind {
             cap_project::OverlayTrackKind::Text => {
                 timeline
                     .text_segments
@@ -924,7 +948,7 @@ impl EditorWindow {
                     })
             }
             cap_project::OverlayTrackKind::Shape => false,
-        })
+        }
     }
 
     fn shape_canvas(&self) -> Option<(Bounds<Pixels>, Px)> {

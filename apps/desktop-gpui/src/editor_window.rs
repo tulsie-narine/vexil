@@ -88,6 +88,7 @@ mod frame_image_menu;
 mod loading;
 mod markers;
 mod quick_tools;
+mod save_as;
 mod scenes;
 mod snap;
 mod style_preset_ui;
@@ -2347,6 +2348,7 @@ pub struct EditorWindow {
     /// apply says so (the editor has no toast host of its own).
     pub(crate) notice: Option<EditorNotice>,
     notice_seq: u64,
+    saving_as: bool,
     /// While a shot is being auditioned, the time playback stops itself at.
     play_until: Option<f64>,
     /// The empty 3D lane's "How many shots?" picker, and the pill under the
@@ -3090,6 +3092,7 @@ impl EditorWindow {
             audio_picker_request: None,
             notice: None,
             notice_seq: 0,
+            saving_as: false,
             play_until: None,
             camera3d_picker: false,
             camera3d_count_hover: None,
@@ -5219,6 +5222,15 @@ impl EditorWindow {
                     window.refresh();
                     return;
                 }
+                "s" => {
+                    cx.stop_propagation();
+                    if keystroke.modifiers.shift {
+                        self.save_project_as(window, cx);
+                    } else {
+                        self.save_project_now(window, cx);
+                    }
+                    return;
+                }
                 "d" if !keystroke.modifiers.shift
                     && self
                         .selection
@@ -6420,7 +6432,8 @@ impl EditorWindow {
     fn lane_reorderable(kind: TrackKind) -> bool {
         matches!(
             kind,
-            TrackKind::Style
+            TrackKind::Clip
+                | TrackKind::Style
                 | TrackKind::Image
                 | TrackKind::Video
                 | TrackKind::Text
@@ -6431,14 +6444,16 @@ impl EditorWindow {
     }
 
     fn lane_reorder_rows(&self, source: TrackRow) -> Vec<TrackRow> {
-        let overlay = source.kind.overlay_track(source.lane).is_some();
-        self.timeline
-            .rows
-            .iter()
+        Self::reorder_rows_in(&self.timeline.rows, source)
+    }
+
+    fn reorder_rows_in(rows: &[TrackRow], source: TrackRow) -> Vec<TrackRow> {
+        let stacked = source.stack_layer().is_some();
+        rows.iter()
             .copied()
             .filter(|row| {
-                if overlay {
-                    row.kind.overlay_track(row.lane).is_some()
+                if stacked {
+                    row.stack_layer().is_some()
                 } else {
                     row.kind == source.kind
                 }
@@ -6446,8 +6461,33 @@ impl EditorWindow {
             .collect()
     }
 
+    fn reorder_targets_in(
+        rows: &[TrackRow],
+        source: TrackRow,
+    ) -> Option<std::ops::RangeInclusive<usize>> {
+        let rows = Self::reorder_rows_in(rows, source);
+        match source.stack_layer() {
+            Some(layer) => {
+                let stack = rows
+                    .iter()
+                    .filter_map(|row| row.stack_layer())
+                    .collect::<Vec<_>>();
+                edits::layer_stack_targets(&stack, layer)
+            }
+            None => rows
+                .contains(&source)
+                .then(|| 0..=rows.len().saturating_sub(1)),
+        }
+    }
+
+    fn can_reorder_in(rows: &[TrackRow], source: TrackRow) -> bool {
+        Self::lane_reorderable(source.kind)
+            && Self::reorder_targets_in(rows, source)
+                .is_some_and(|targets| targets.end() > targets.start())
+    }
+
     fn can_reorder_lane(&self, source: TrackRow) -> bool {
-        Self::lane_reorderable(source.kind) && self.lane_reorder_rows(source).len() > 1
+        Self::can_reorder_in(&self.timeline.rows, source)
     }
 
     fn lane_reorder_target_index(&self, source: TrackRow, pointer_y: f32) -> usize {
@@ -6455,6 +6495,9 @@ impl EditorWindow {
         if rows.is_empty() {
             return 0;
         }
+        let Some(targets) = Self::reorder_targets_in(&self.timeline.rows, source) else {
+            return 0;
+        };
         let bounds = self.timeline_scroll.bounds();
         let content_y =
             pointer_y - f32::from(bounds.origin.y) - f32::from(self.timeline_scroll.offset().y);
@@ -6472,6 +6515,7 @@ impl EditorWindow {
                 content_y < *index as f32 * stride + self.timeline.track_height() / 2.
             })
             .unwrap_or(remaining.len())
+            .clamp(*targets.start(), *targets.end())
     }
 
     fn lane_reorder_position_valid(&self, source: TrackRow, x: f32, y: f32) -> bool {
@@ -6492,8 +6536,8 @@ impl EditorWindow {
         let Some(row) = self.timeline.rows.get(row_index) else {
             return true;
         };
-        if source.kind.overlay_track(source.lane).is_some() {
-            row.kind.overlay_track(row.lane).is_some()
+        if source.stack_layer().is_some() {
+            row.stack_layer().is_some()
         } else {
             row.kind == source.kind
         }
@@ -6647,12 +6691,12 @@ impl EditorWindow {
             return;
         }
         let rows = self.lane_reorder_rows(reorder.source);
-        let changed = if let Some(from) = reorder.source.kind.overlay_track(reorder.source.lane) {
+        let changed = if let Some(from) = reorder.source.stack_layer() {
             let available = rows
                 .iter()
                 .filter_map(|row| row.kind.overlay_track(row.lane))
                 .collect::<Vec<_>>();
-            edits::reorder_overlay_track(&mut self.project, &available, from, reorder.target_index)
+            edits::reorder_layer_stack(&mut self.project, &available, from, reorder.target_index)
         } else {
             rows.get(reorder.target_index).is_some_and(|target| {
                 self.project.timeline.as_mut().is_some_and(|timeline| {
@@ -13398,6 +13442,18 @@ impl EditorWindow {
                             })),
                     )
                     .child(
+                        ui::EditorButton::plain(&theme, "save-project-as")
+                            .left_icon("icons/save.svg")
+                            .when(self.saving_as, |button| {
+                                button.label(tr::editor::window::save::saving())
+                            })
+                            .tooltip(&theme, tr::editor::window::header::save_as())
+                            .disabled(!self.project_ready() || self.saving_as)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.save_project_as(window, cx);
+                            })),
+                    )
+                    .child(
                         ui::EditorButton::plain(&theme, "delete-recording")
                             .left_icon("icons/trash.svg")
                             .tooltip(&theme, tr::editor::window::header::delete_recording())
@@ -14782,20 +14838,12 @@ impl EditorWindow {
             let kind = row.kind;
             let lane = row.lane;
             let track_row = *row;
-            let overlay = kind.overlay_track(lane).is_some();
-            let can_reorder = Self::lane_reorderable(kind)
-                && model
-                    .rows
-                    .iter()
-                    .filter(|candidate| {
-                        if overlay {
-                            candidate.kind.overlay_track(candidate.lane).is_some()
-                        } else {
-                            candidate.kind == kind
-                        }
-                    })
-                    .count()
-                    > 1;
+            let can_reorder = Self::can_reorder_in(&model.rows, track_row);
+            let reorder_hint = if track_row.stack_layer().is_some() {
+                tr::editor::window::track::reorder_layer()
+            } else {
+                tr::editor::window::track::reorder()
+            };
             let row_hovered = self.view.hovered_track == Some(kind);
             let reorder_source = self
                 .lane_reorder
@@ -14956,6 +15004,14 @@ impl EditorWindow {
                                 gpui::CursorStyle::ClosedHand
                             } else {
                                 gpui::CursorStyle::OpenHand
+                            })
+                            .when(self.lane_reorder.is_none(), |this| {
+                                let tooltip_theme = theme;
+                                this.tooltip_show_delay(ui::TOOLTIP_SHOW_DELAY).tooltip(
+                                    move |_, cx| {
+                                        ui::Tooltip::new(&tooltip_theme, reorder_hint).view(cx)
+                                    },
+                                )
                             })
                             .when(row_hovered, |this| {
                                 this.child(

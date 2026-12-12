@@ -148,6 +148,8 @@ media = "Mediendateien"
 video = "Videodateien"
 
 [import.progress]
+loading = "Wird geladen…"
+loading_percent = "Wird geladen… {percent} %"
 analyzing = "Videodatei wird analysiert..."
 complete = "Import abgeschlossen!"
 converting = "Video wird konvertiert... {percent} %"
@@ -824,7 +826,6 @@ import_error = "Clip konnte nicht importiert werden: {message}"
 import_error_title = "Importfehler"
 import_existing = "Vorhandene Aufnahme"
 import_mp4 = "MP4-Video…"
-importing = "Import läuft…"
 mp4_filter = "MP4-Video"
 record = "Aufnehmen"
 removed_media = "{name} (entfernte Clips)"
@@ -1624,6 +1625,7 @@ failed = "Einzelbild konnte nicht erstellt werden: {error}"
 tooltip = "Dieses Einzelbild als Bild verwenden"
 
 [editor.window.header]
+save_as = "Speichern unter…"
 delete_recording = "Aufnahme löschen"
 export = "Exportieren"
 open_bundle = "Aufnahmepaket öffnen"
@@ -1713,7 +1715,17 @@ not_saved_message = "{error}\n\nIhr Titel ist noch im Editor. Versuchen Sie erne
 read_failed = "Der Aufnahmetitel für {path} konnte nicht gelesen werden: {error}"
 save_failed = "Der Aufnahmetitel für {path} konnte nicht gespeichert werden: {error}"
 
+[editor.window.save]
+copy_failed = "Das Projekt konnte nicht gespeichert werden: {error}"
+exists = "Dort gibt es bereits ein Projekt mit diesem Namen"
+inside_project = "Ein Projekt kann nicht in sich selbst gespeichert werden"
+same_project = "Wählen Sie einen anderen Namen oder Ordner, um eine Kopie zu speichern"
+saved = "Gespeichert"
+saving = "Wird gespeichert…"
+
 [editor.window.track]
+reorder = "Zum Neuordnen ziehen"
+reorder_layer = "Ziehen, um die Ebenen zu ändern. Höhere Zeilen liegen vorne."
 clear_all = "Alle entfernen"
 delete = "Löschen"
 

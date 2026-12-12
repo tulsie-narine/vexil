@@ -148,6 +148,8 @@ media = "メディアファイル"
 video = "動画ファイル"
 
 [import.progress]
+loading = "読み込み中…"
+loading_percent = "読み込み中… {percent}%"
 analyzing = "動画ファイルを分析中..."
 complete = "読み込みが完了しました！"
 converting = "動画を変換中... {percent}%"
@@ -824,7 +826,6 @@ import_error = "クリップを読み込めませんでした：{message}"
 import_error_title = "読み込みエラー"
 import_existing = "既存の録画"
 import_mp4 = "MP4動画…"
-importing = "読み込み中…"
 mp4_filter = "MP4動画"
 record = "録画"
 removed_media = "{name}（削除したクリップ）"
@@ -1624,6 +1625,7 @@ failed = "フレームを取得できませんでした: {error}"
 tooltip = "このフレームを画像として使う"
 
 [editor.window.header]
+save_as = "名前を付けて保存…"
 delete_recording = "録画を削除"
 export = "書き出し"
 open_bundle = "録画バンドルを開く"
@@ -1713,7 +1715,17 @@ not_saved_message = "{error}\n\nタイトルはエディタに残っています
 read_failed = "{path}の録画タイトルを読み込めませんでした：{error}"
 save_failed = "{path}の録画タイトルを保存できませんでした：{error}"
 
+[editor.window.save]
+copy_failed = "プロジェクトを保存できませんでした：{error}"
+exists = "その場所には同じ名前のプロジェクトが既にあります"
+inside_project = "プロジェクトをそれ自体の中に保存することはできません"
+same_project = "コピーを保存するには別の名前かフォルダを選んでください"
+saved = "保存しました"
+saving = "保存中…"
+
 [editor.window.track]
+reorder = "ドラッグして並べ替え"
+reorder_layer = "ドラッグしてレイヤーの重なり順を変更します。上の行ほど前面に表示されます。"
 clear_all = "すべて消去"
 delete = "削除"
 

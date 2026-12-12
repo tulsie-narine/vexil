@@ -12,7 +12,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     time::Duration,
 };
 
@@ -175,6 +175,50 @@ pub struct ImportProgress {
     pub stage: ImportStage,
     pub message: String,
 }
+
+#[derive(Clone, Debug)]
+pub(crate) struct LoadingProgress(std::sync::Arc<AtomicU32>);
+
+impl LoadingProgress {
+    const UNKNOWN: u32 = u32::MAX;
+
+    pub(crate) fn new() -> Self {
+        Self(std::sync::Arc::new(AtomicU32::new(Self::UNKNOWN)))
+    }
+
+    pub(crate) fn report(&self, fraction: f64) {
+        self.0.store(loading_percent(fraction), Ordering::Release);
+    }
+
+    pub(crate) fn percent(&self) -> Option<u32> {
+        let percent = self.0.load(Ordering::Acquire);
+        (percent != Self::UNKNOWN).then_some(percent)
+    }
+
+    pub(crate) fn label(&self) -> String {
+        loading_label(self.percent())
+    }
+
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+pub(crate) fn loading_percent(fraction: f64) -> u32 {
+    if fraction.is_nan() {
+        return 0;
+    }
+    (fraction.clamp(0.0, 1.0) * 100.0).floor() as u32
+}
+
+pub(crate) fn loading_label(percent: Option<u32>) -> String {
+    match percent {
+        Some(percent) => tr::import::progress::loading_percent(percent),
+        None => tr::import::progress::loading().to_string(),
+    }
+}
+
+pub(crate) const LOADING_REFRESH: Duration = Duration::from_millis(100);
 
 pub(crate) struct InFlightImport;
 
@@ -652,6 +696,7 @@ pub(crate) fn transcode_editor_video(
     audio_output_path: &Path,
     project_path: &Path,
     cancelled: &AtomicBool,
+    report_converting: &dyn Fn(f64),
 ) -> Result<(u32, Option<u32>), String> {
     check_editor_import_cancelled(project_path, Some(cancelled))?;
     if !source_path.is_file() || !has_supported_extension(source_path, &["mp4"]) {
@@ -662,7 +707,7 @@ pub(crate) fn transcode_editor_video(
         output_path,
         Some(audio_output_path),
         project_path,
-        &|_| {},
+        report_converting,
         Some(cancelled),
     )
 }
@@ -912,7 +957,9 @@ fn transcode_video_with(
                         tracing::info!("import cancelled: project directory was deleted");
                         return Err(IMPORT_CANCELLED.to_string());
                     }
-                    report_converting(progress);
+                    if source_duration.is_some() {
+                        report_converting(progress);
+                    }
                 }
             }
         } else {
@@ -2725,6 +2772,7 @@ mod tests {
             &root.join("audio.ogg"),
             &root,
             &AtomicBool::new(true),
+            &|_| {},
         );
         assert_eq!(result.unwrap_err(), IMPORT_CANCELLED);
         assert!(!output.exists());
@@ -2983,6 +3031,28 @@ mod tests {
         assert_eq!(ensure_even(1919), 1918);
         assert_eq!(ensure_even(1), 2);
         assert_eq!(ensure_even(0), 2);
+    }
+
+    #[test]
+    fn loading_percent_is_a_whole_clamped_percentage() {
+        assert_eq!(loading_percent(0.0), 0);
+        assert_eq!(loading_percent(0.424), 42);
+        assert_eq!(loading_percent(0.999), 99);
+        assert_eq!(loading_percent(1.0), 100);
+        assert_eq!(loading_percent(3.0), 100);
+        assert_eq!(loading_percent(-0.5), 0);
+        assert_eq!(loading_percent(f64::NAN), 0);
+    }
+
+    #[test]
+    fn loading_progress_is_indeterminate_until_the_first_report() {
+        let progress = LoadingProgress::new();
+        assert_eq!(progress.percent(), None);
+        assert_eq!(progress.label(), tr::import::progress::loading());
+        let shared = progress.clone();
+        shared.report(0.42);
+        assert_eq!(progress.percent(), Some(42));
+        assert_eq!(progress.label(), tr::import::progress::loading_percent(42));
     }
 
     fn limited_bt709() -> SourceColor {
@@ -4362,6 +4432,7 @@ mod tests {
             &root.join("audio.ogg"),
             &root,
             &AtomicBool::new(false),
+            &|_| {},
         )
         .unwrap();
         assert_eq!((fps, sample_rate), (30, None));

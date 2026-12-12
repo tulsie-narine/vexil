@@ -1,7 +1,7 @@
 use cap_project::ProjectConfiguration;
 use std::{
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -98,10 +98,99 @@ impl ProjectSave {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SaveAsError {
+    SameProject,
+    InsideProject,
+    Exists,
+}
+
+impl SaveAsError {
+    pub(crate) fn message(&self) -> &'static str {
+        match self {
+            Self::SameProject => crate::i18n::tr::editor::window::save::same_project(),
+            Self::InsideProject => crate::i18n::tr::editor::window::save::inside_project(),
+            Self::Exists => crate::i18n::tr::editor::window::save::exists(),
+        }
+    }
+}
+
+pub(crate) fn save_as_destination(chosen: &Path, source: &Path) -> Result<PathBuf, SaveAsError> {
+    let destination = if chosen
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("cap"))
+    {
+        chosen.to_path_buf()
+    } else {
+        let mut name = chosen.as_os_str().to_owned();
+        name.push(".cap");
+        PathBuf::from(name)
+    };
+    let source = resolved_path(source);
+    let resolved = resolved_path(&destination);
+    if resolved == source {
+        return Err(SaveAsError::SameProject);
+    }
+    if resolved.starts_with(&source) {
+        return Err(SaveAsError::InsideProject);
+    }
+    if destination.exists() {
+        return Err(SaveAsError::Exists);
+    }
+    Ok(destination)
+}
+
+fn resolved_path(path: &Path) -> PathBuf {
+    if let Ok(path) = std::fs::canonicalize(path) {
+        return path;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => resolved_path(parent).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+pub(crate) fn copy_project_bundle(source: &Path, destination: &Path) -> io::Result<()> {
+    let name = destination
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
+    let mut staging_name = std::ffi::OsString::from(".");
+    staging_name.push(name);
+    staging_name.push(".partial");
+    let staging = destination.with_file_name(staging_name);
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging)?;
+    }
+    let result = copy_directory(source, &staging).and_then(|()| {
+        if destination.exists() {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+        }
+        std::fs::rename(&staging, destination)
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result
+}
+
+fn copy_directory(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        if std::fs::metadata(&path)?.is_dir() {
+            copy_directory(&path, &target)?;
+        } else {
+            std::fs::copy(&path, &target)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     fn config(padding: f64) -> ProjectConfiguration {
         let mut config = ProjectConfiguration::default();
@@ -197,5 +286,78 @@ mod tests {
         assert!(pending.snapshot().is_some());
         pending.discard();
         assert!(pending.snapshot().is_none());
+    }
+
+    #[test]
+    fn save_as_keeps_the_bundle_extension() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("recording.cap");
+        std::fs::create_dir(&source).unwrap();
+        assert_eq!(
+            save_as_destination(&root.path().join("Final cut"), &source),
+            Ok(root.path().join("Final cut.cap"))
+        );
+        assert_eq!(
+            save_as_destination(&root.path().join("Final.CAP"), &source),
+            Ok(root.path().join("Final.CAP"))
+        );
+        assert_eq!(
+            save_as_destination(&root.path().join("v1.2"), &source),
+            Ok(root.path().join("v1.2.cap"))
+        );
+    }
+
+    #[test]
+    fn save_as_refuses_the_project_itself_its_inside_and_existing_bundles() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("recording.cap");
+        std::fs::create_dir(&source).unwrap();
+        assert_eq!(
+            save_as_destination(&source, &source),
+            Err(SaveAsError::SameProject)
+        );
+        assert_eq!(
+            save_as_destination(&root.path().join("recording"), &source),
+            Err(SaveAsError::SameProject)
+        );
+        assert_eq!(
+            save_as_destination(&source.join("content").join("copy.cap"), &source),
+            Err(SaveAsError::InsideProject)
+        );
+        std::fs::create_dir(root.path().join("taken.cap")).unwrap();
+        assert_eq!(
+            save_as_destination(&root.path().join("taken.cap"), &source),
+            Err(SaveAsError::Exists)
+        );
+    }
+
+    #[test]
+    fn copying_a_bundle_copies_every_file_and_leaves_no_staging_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("recording.cap");
+        std::fs::create_dir_all(source.join("content/segments/segment-0")).unwrap();
+        std::fs::write(source.join("recording-meta.json"), b"{}").unwrap();
+        std::fs::write(
+            source.join("content/segments/segment-0/display.mp4"),
+            b"video",
+        )
+        .unwrap();
+        let destination = root.path().join("Copy.cap");
+        copy_project_bundle(&source, &destination).unwrap();
+        assert_eq!(
+            std::fs::read(destination.join("content/segments/segment-0/display.mp4")).unwrap(),
+            b"video"
+        );
+        assert_eq!(
+            std::fs::read(destination.join("recording-meta.json")).unwrap(),
+            b"{}"
+        );
+        assert!(source.join("recording-meta.json").exists());
+        let names = std::fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(names.len(), 2);
+        assert!(copy_project_bundle(&source, &destination).is_err());
     }
 }

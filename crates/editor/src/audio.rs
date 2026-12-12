@@ -2211,6 +2211,7 @@ fn audio_project_key(project: &ProjectConfiguration) -> Option<Vec<u8>> {
         timeline,
         overlay_order: _,
         overlay_order_with_shapes: _,
+        overlays_behind_main_video: _,
         captions: _,
         keyboard: _,
         clips,

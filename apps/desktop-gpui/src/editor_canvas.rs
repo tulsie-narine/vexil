@@ -732,7 +732,7 @@ impl EditorWindow {
             })
     }
 
-    fn show_camera(&self) -> bool {
+    pub(crate) fn show_camera(&self) -> bool {
         self.canvas_overlay_visible() && !self.pane_scene() && self.camera_rect().is_some()
     }
 
@@ -1741,6 +1741,15 @@ impl EditorWindow {
             );
         }
 
+        let time = self.preview_or_playhead();
+        let overlay_order = self.project.overlay_tracks();
+        for track in overlay_order
+            .iter()
+            .rev()
+            .filter(|track| self.project.is_behind_main_video(**track))
+        {
+            layer = layer.children(self.overlay_track_boxes(*track, time, (cw, ch), cx));
+        }
         if self.show_display()
             && let Some(rect) = self.display_rect()
         {
@@ -1753,88 +1762,12 @@ impl EditorWindow {
             layer =
                 layer.child(self.render_element_box(CanvasSelection::Camera, rect, (cw, ch), cx));
         }
-        let time = self.preview_or_playhead();
-        let overlay_order = self.project.overlay_tracks();
-        if let Some(timeline) = self.project.timeline.as_ref() {
-            let videos = visible_video_order(&timeline.video_segments, time);
-            for track in overlay_order.iter().rev() {
-                match track.kind {
-                    OverlayTrackKind::Video => {
-                        for &index in videos
-                            .iter()
-                            .filter(|index| timeline.video_segments[**index].track == track.track)
-                        {
-                            let element = CanvasSelection::Video(index);
-                            if let Some(rect) = self.element_rect(element) {
-                                layer =
-                                    layer.child(self.render_image_box(element, rect, (cw, ch), cx));
-                            }
-                        }
-                    }
-                    OverlayTrackKind::Mask => {
-                        for (index, segment) in timeline
-                            .mask_segments
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, segment)| segment.track == track.track)
-                        {
-                            if !(segment.enabled && time >= segment.start && time < segment.end) {
-                                continue;
-                            }
-                            let element = CanvasSelection::Mask(index);
-                            if let Some(rect) = self.element_rect(element) {
-                                layer = layer.child(self.render_element_box(
-                                    element,
-                                    rect,
-                                    (cw, ch),
-                                    cx,
-                                ));
-                            }
-                        }
-                    }
-                    OverlayTrackKind::Image => {
-                        for (index, _) in
-                            timeline
-                                .image_segments
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, segment)| {
-                                    segment.track == track.track
-                                        && segment.is_active_at(time)
-                                        && segment.opacity > 0.
-                                })
-                        {
-                            let element = CanvasSelection::Image(index);
-                            if let Some(rect) = self.element_rect(element) {
-                                layer =
-                                    layer.child(self.render_image_box(element, rect, (cw, ch), cx));
-                            }
-                        }
-                    }
-                    OverlayTrackKind::Shape => {}
-                    OverlayTrackKind::Text => {
-                        for (index, segment) in timeline
-                            .text_segments
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, segment)| segment.track == track.track)
-                        {
-                            if !(time >= segment.start && time < segment.end && segment.enabled) {
-                                continue;
-                            }
-                            let element = CanvasSelection::Text(index);
-                            if let Some(rect) = self.element_rect(element) {
-                                layer = layer.child(self.render_element_box(
-                                    element,
-                                    rect,
-                                    (cw, ch),
-                                    cx,
-                                ));
-                            }
-                        }
-                    }
-                }
-            }
+        for track in overlay_order
+            .iter()
+            .rev()
+            .filter(|track| !self.project.is_behind_main_video(**track))
+        {
+            layer = layer.children(self.overlay_track_boxes(*track, time, (cw, ch), cx));
         }
         if self.show_captions()
             && let Some(rect) = self.caption_rect()
@@ -1866,6 +1799,84 @@ impl EditorWindow {
         }
 
         Some(layer.into_any_element())
+    }
+
+    fn overlay_track_boxes(
+        &self,
+        track: cap_project::OverlayTrack,
+        time: f64,
+        canvas: (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let Some(timeline) = self.project.timeline.as_ref() else {
+            return Vec::new();
+        };
+        let mut boxes = Vec::new();
+        match track.kind {
+            OverlayTrackKind::Video => {
+                for index in visible_video_order(&timeline.video_segments, time)
+                    .into_iter()
+                    .filter(|index| timeline.video_segments[*index].track == track.track)
+                {
+                    let element = CanvasSelection::Video(index);
+                    if let Some(rect) = self.element_rect(element) {
+                        boxes.push(self.render_image_box(element, rect, canvas, cx));
+                    }
+                }
+            }
+            OverlayTrackKind::Mask => {
+                for (index, segment) in timeline
+                    .mask_segments
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, segment)| segment.track == track.track)
+                {
+                    if !(segment.enabled && time >= segment.start && time < segment.end) {
+                        continue;
+                    }
+                    let element = CanvasSelection::Mask(index);
+                    if let Some(rect) = self.element_rect(element) {
+                        boxes.push(self.render_element_box(element, rect, canvas, cx));
+                    }
+                }
+            }
+            OverlayTrackKind::Image => {
+                for (index, _) in
+                    timeline
+                        .image_segments
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, segment)| {
+                            segment.track == track.track
+                                && segment.is_active_at(time)
+                                && segment.opacity > 0.
+                        })
+                {
+                    let element = CanvasSelection::Image(index);
+                    if let Some(rect) = self.element_rect(element) {
+                        boxes.push(self.render_image_box(element, rect, canvas, cx));
+                    }
+                }
+            }
+            OverlayTrackKind::Shape => {}
+            OverlayTrackKind::Text => {
+                for (index, segment) in timeline
+                    .text_segments
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, segment)| segment.track == track.track)
+                {
+                    if !(time >= segment.start && time < segment.end && segment.enabled) {
+                        continue;
+                    }
+                    let element = CanvasSelection::Text(index);
+                    if let Some(rect) = self.element_rect(element) {
+                        boxes.push(self.render_element_box(element, rect, canvas, cx));
+                    }
+                }
+            }
+        }
+        boxes
     }
 
     fn render_element_box(

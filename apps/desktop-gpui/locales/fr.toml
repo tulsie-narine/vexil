@@ -148,6 +148,8 @@ media = "Fichiers multimédias"
 video = "Fichiers vidéo"
 
 [import.progress]
+loading = "Chargement…"
+loading_percent = "Chargement… {percent} %"
 analyzing = "Analyse du fichier vidéo..."
 complete = "Importation terminée !"
 converting = "Conversion de la vidéo... {percent} %"
@@ -824,7 +826,6 @@ import_error = "Impossible d'importer le clip : {message}"
 import_error_title = "Erreur d'importation"
 import_existing = "Enregistrement existant"
 import_mp4 = "Vidéo MP4…"
-importing = "Importation…"
 mp4_filter = "Vidéo MP4"
 record = "Enregistrer"
 removed_media = "{name} (clips supprimés)"
@@ -1624,6 +1625,7 @@ failed = "Impossible d’obtenir cette image : {error}"
 tooltip = "Utiliser cette image de la vidéo"
 
 [editor.window.header]
+save_as = "Enregistrer sous…"
 delete_recording = "Supprimer l'enregistrement"
 export = "Exporter"
 open_bundle = "Ouvrir le dossier de l'enregistrement"
@@ -1713,7 +1715,17 @@ not_saved_message = "{error}\n\nVotre titre est toujours dans l'éditeur. Essaye
 read_failed = "Impossible de lire le titre de l'enregistrement pour {path} : {error}"
 save_failed = "Impossible d'enregistrer le titre de l'enregistrement pour {path} : {error}"
 
+[editor.window.save]
+copy_failed = "Impossible d'enregistrer le projet : {error}"
+exists = "Un projet portant ce nom existe déjà à cet emplacement"
+inside_project = "Un projet ne peut pas être enregistré dans lui-même"
+same_project = "Choisissez un autre nom ou un autre dossier pour enregistrer une copie"
+saved = "Enregistré"
+saving = "Enregistrement…"
+
 [editor.window.track]
+reorder = "Faites glisser pour réorganiser"
+reorder_layer = "Faites glisser pour changer l'ordre des calques. Les lignes du haut passent devant."
 clear_all = "Tout effacer"
 delete = "Supprimer"
 

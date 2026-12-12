@@ -2318,6 +2318,47 @@ pub fn reload_editor(project_path: &Path, cx: &mut App) {
     }
 }
 
+pub(crate) fn switch_editor_project(from: &Path, to: PathBuf, cx: &mut App) {
+    let key = editor_key(from);
+    let handle = {
+        let editors = &mut cx.global_mut::<AppWindows>().editors;
+        let index = editors.iter().position(|(path, _)| path == &key);
+        index.map(|index| editors.remove(index).1)
+    };
+    let transform = handle.and_then(|handle| {
+        handle
+            .update(cx, |view, _window, _cx| view.timeline_transform())
+            .ok()
+    });
+    if let Some(handle) = handle {
+        let instance = handle
+            .update(cx, |view, _window, _cx| {
+                view.pending_save().borrow_mut().discard();
+                view.take_instance()
+            })
+            .ok()
+            .flatten();
+        if let Some(instance) = instance {
+            gpui_tokio::Tokio::spawn(cx, async move { instance.dispose().await }).detach();
+        }
+        handle
+            .update(cx, |_, window, _| window.remove_window())
+            .ok();
+    }
+    tracing::info!(from = %key.display(), to = %to.display(), "switching editor to saved copy");
+    let to = editor_key(&to);
+    open_editor(to.clone(), cx);
+    if let Some(transform) = transform
+        && let Some(handle) = editor_window_handle(&to, cx)
+    {
+        handle
+            .update(cx, |view, _window, _cx| {
+                view.restore_timeline_transform(transform)
+            })
+            .ok();
+    }
+}
+
 /// `editor_window_for_path` (`src-tauri/src/windows.rs:3699-3706`): the live
 /// editor window for a `.cap` bundle, by the same path identity the registry
 /// keys on.

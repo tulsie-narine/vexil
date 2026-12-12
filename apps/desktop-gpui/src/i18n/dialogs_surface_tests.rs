@@ -19,6 +19,7 @@ const FORMATTED: &[&str] = &[
     "import.blank_failed",
     "import.video_failed",
     "import.progress.converting",
+    "import.progress.loading_percent",
     "transcription.download.failed",
     "transcription.download.file_progress",
     "transcription.download.no_space",
@@ -168,6 +169,7 @@ fn dialog_surfaces_match_the_literals_they_replaced() {
             "Everything recorded so far stays in the recording's folder.",
         ),
         (tr::dialog::quit::keep_open(), "Keep Cap open"),
+        (tr::import::progress::loading(), "Loading…"),
         (tr::dialog::quit::quit_anyway(), "Quit anyway"),
         (
             tr::dialog::quit::pending(),

@@ -148,6 +148,8 @@ media = { text = "Media files", context = "File type name in the file picker's f
 video = { text = "Video files", context = "File type name in the file picker's filter list." }
 
 [import.progress]
+loading = "Loading…"
+loading_percent = { text = "Loading… {percent}%", context = "{percent} is a whole number." }
 analyzing = "Analyzing video file..."
 complete = "Import complete!"
 converting = { text = "Converting video... {percent}%", context = "{percent} is a whole number." }
@@ -824,7 +826,6 @@ import_error = { text = "Failed to import clip: {message}", context = "{message}
 import_error_title = "Import error"
 import_existing = "Existing recording"
 import_mp4 = "MP4 video…"
-importing = "Importing…"
 mp4_filter = { text = "MP4 video", context = "File type filter name in the file picker." }
 record = { text = "Record", context = "Button that records a new clip into this project." }
 removed_media = { text = "{name} (removed clips)", context = "Name of the folder moved to the system Trash that holds the media of clips deleted from a recording; {name} is the recording name." }
@@ -1624,6 +1625,7 @@ failed = { text = "Could not get this frame: {error}", context = "{error} is a t
 tooltip = "Use this frame as an image"
 
 [editor.window.header]
+save_as = { text = "Save as…", context = "Header button that saves a copy of the project to a chosen location and continues editing the copy." }
 delete_recording = "Delete recording"
 export = "Export"
 open_bundle = "Open recording bundle"
@@ -1713,7 +1715,17 @@ not_saved_message = { text = "{error}\n\nYour title is still in the editor. Try 
 read_failed = "Could not read the recording title for {path}: {error}"
 save_failed = "Could not save the recording title for {path}: {error}"
 
+[editor.window.save]
+copy_failed = { text = "Could not save the project: {error}", context = "{error} is a technical message that stays in English." }
+exists = "A project with that name already exists there"
+inside_project = "A project can't be saved inside itself"
+same_project = "Choose a different name or folder to save a copy"
+saved = "Saved"
+saving = "Saving…"
+
 [editor.window.track]
+reorder = "Drag to reorder"
+reorder_layer = { text = "Drag to change layering. Higher rows appear in front.", context = "Tooltip on the grip of a timeline row. Dragging it moves the layer above or below the others, including the main video." }
 clear_all = "Clear all"
 delete = "Delete"
 

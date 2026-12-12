@@ -23,6 +23,7 @@ pub(super) fn is_editor_shell_surface_key(key: &str) -> bool {
 
 const FORMATTED: &[&str] = &[
     "editor.window.frame_image.failed",
+    "editor.window.save.copy_failed",
     "editor.tabs.keyboard.type_keys_summary",
     "editor.transcript.captions_save_failed",
     "editor.transcript.fillers.remove_all",
@@ -263,7 +264,6 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         (tr::editor::clips::import_error_title(), "Import error"),
         (tr::editor::clips::import_existing(), "Existing recording"),
         (tr::editor::clips::import_mp4(), "MP4 video…"),
-        (tr::editor::clips::importing(), "Importing…"),
         (tr::editor::clips::mp4_filter(), "MP4 video"),
         (tr::editor::clips::record(), "Record"),
         (tr::editor::side_panel::style(), "Style"),
@@ -1847,6 +1847,26 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             tr::editor::window::magic_wand::busy(),
             "Finish your current edit, then try Magic wand again",
         ),
+        (tr::editor::window::header::save_as(), "Save as…"),
+        (
+            tr::editor::window::save::exists(),
+            "A project with that name already exists there",
+        ),
+        (
+            tr::editor::window::save::inside_project(),
+            "A project can't be saved inside itself",
+        ),
+        (
+            tr::editor::window::save::same_project(),
+            "Choose a different name or folder to save a copy",
+        ),
+        (tr::editor::window::save::saved(), "Saved"),
+        (tr::editor::window::save::saving(), "Saving…"),
+        (tr::editor::window::track::reorder(), "Drag to reorder"),
+        (
+            tr::editor::window::track::reorder_layer(),
+            "Drag to change layering. Higher rows appear in front.",
+        ),
     ];
     for (translated, literal) in pairs {
         assert_eq!(translated, literal);
@@ -1867,6 +1887,10 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
     assert_eq!(
         tr::editor::window::frame_image::failed("disk full"),
         "Could not get this frame: disk full"
+    );
+    assert_eq!(
+        tr::editor::window::save::copy_failed("disk full"),
+        "Could not save the project: disk full"
     );
     assert_eq!(tr::editor::clips::count(1), "1 clip");
     assert_eq!(tr::editor::clips::count(3), "3 clips");

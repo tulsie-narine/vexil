@@ -44,7 +44,7 @@ pub use playback_follow::PlaybackFollow;
 
 use cap_project::{
     CaptionTrackSegment, MaskKind, OverlayTrack, OverlayTrackKind, ProjectConfiguration, SceneMode,
-    ShapeKind, TextLayout, TimelineConfiguration, ZoomMode,
+    ShapeKind, StackLayer, TextLayout, TimelineConfiguration, ZoomMode,
 };
 use gpui::{
     AnyElement, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels,
@@ -1494,6 +1494,25 @@ impl TrackRow {
             lane: track.track,
         }
     }
+
+    pub const MAIN_VIDEO: Self = Self {
+        kind: TrackKind::Clip,
+        lane: 0,
+    };
+
+    pub fn from_stack_layer(layer: StackLayer) -> Self {
+        match layer {
+            StackLayer::Overlay(track) => Self::from_overlay_track(track),
+            StackLayer::MainVideo => Self::MAIN_VIDEO,
+        }
+    }
+
+    pub fn stack_layer(self) -> Option<StackLayer> {
+        if self == Self::MAIN_VIDEO {
+            return Some(StackLayer::MainVideo);
+        }
+        self.kind.overlay_track(self.lane).map(StackLayer::Overlay)
+    }
 }
 
 /// Everything the timeline draws, derived once per project-config change.
@@ -1918,10 +1937,25 @@ fn build_rows(
     has_camera: bool,
     lanes: &TrackLanes,
 ) -> Vec<TrackRow> {
-    let mut rows = vec![TrackRow {
-        kind: TrackKind::Clip,
-        lane: 0,
-    }];
+    let mut overlay_tracks = Vec::new();
+    for (kind, segments, count) in [
+        (TrackKind::Text, &model.text, lanes.text),
+        (TrackKind::Shape, &model.shape, lanes.shape),
+        (TrackKind::Image, &model.image, lanes.image),
+        (TrackKind::Video, &model.video, lanes.video),
+        (TrackKind::Mask, &model.mask, lanes.mask),
+    ] {
+        overlay_tracks.extend(
+            (0..lane_count(segments).max(count))
+                .rev()
+                .filter_map(|lane| kind.overlay_track(lane)),
+        );
+    }
+    let mut rows = config
+        .resolved_layer_stack(&overlay_tracks)
+        .into_iter()
+        .map(TrackRow::from_stack_layer)
+        .collect::<Vec<_>>();
     if lanes.caption {
         rows.push(TrackRow {
             kind: TrackKind::Caption,
@@ -1940,26 +1974,6 @@ fn build_rows(
             lane,
         });
     }
-    let mut overlay_tracks = Vec::new();
-    for (kind, segments, count) in [
-        (TrackKind::Text, &model.text, lanes.text),
-        (TrackKind::Shape, &model.shape, lanes.shape),
-        (TrackKind::Image, &model.image, lanes.image),
-        (TrackKind::Video, &model.video, lanes.video),
-        (TrackKind::Mask, &model.mask, lanes.mask),
-    ] {
-        overlay_tracks.extend(
-            (0..lane_count(segments).max(count))
-                .rev()
-                .filter_map(|lane| kind.overlay_track(lane)),
-        );
-    }
-    rows.extend(
-        config
-            .resolved_overlay_order(&overlay_tracks)
-            .into_iter()
-            .map(TrackRow::from_overlay_track),
-    );
     for lane in (0..lane_count(&model.audio).max(lanes.audio)).rev() {
         rows.push(TrackRow {
             kind: TrackKind::Audio,
@@ -5867,15 +5881,15 @@ mod tests {
         assert_eq!(
             rows,
             vec![
+                (TrackKind::Text, 2),
+                (TrackKind::Text, 1),
+                (TrackKind::Text, 0),
+                (TrackKind::Mask, 0),
                 (TrackKind::Clip, 0),
                 // Captions: no settings block, but the project has a caption
                 // segment, which is the fallback (`ED/context.ts:1414-1416`).
                 (TrackKind::Caption, 0),
                 (TrackKind::Keyboard, 0),
-                (TrackKind::Text, 2),
-                (TrackKind::Text, 1),
-                (TrackKind::Text, 0),
-                (TrackKind::Mask, 0),
                 (TrackKind::Audio, 0),
                 (TrackKind::Zoom, 0),
                 (TrackKind::ThreeD, 0),
@@ -7248,6 +7262,76 @@ mod style_image_tests {
                     lane: 0
                 }
             ]
+        );
+    }
+
+    #[test]
+    fn the_main_video_row_sits_inside_one_contiguous_layer_stack() {
+        let mut project: ProjectConfiguration = serde_json::from_value(serde_json::json!({
+            "timeline": {
+                "segments": [{"start": 0, "end": 20, "timescale": 1}],
+                "zoomSegments": [],
+                "imageSegments": [{"start": 1, "end": 5, "track": 0, "path": "image.png"}],
+                "videoSegments": [{"start": 1, "end": 5, "track": 0, "path": "a.mp4"}]
+            }
+        }))
+        .unwrap();
+        let lanes = TrackLanes {
+            keyboard: true,
+            ..TrackLanes::from_project(&project, false)
+        };
+        let rows = |project: &ProjectConfiguration| {
+            TimelineModel::build_with_lanes(project, false, false, &lanes)
+                .rows
+                .iter()
+                .map(|row| (row.kind, row.lane))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            rows(&project)[..4],
+            [
+                (TrackKind::Image, 0),
+                (TrackKind::Video, 0),
+                (TrackKind::Clip, 0),
+                (TrackKind::Keyboard, 0),
+            ]
+        );
+        let video = OverlayTrack {
+            kind: OverlayTrackKind::Video,
+            track: 0,
+        };
+        project.set_layer_stack(&[
+            StackLayer::Overlay(OverlayTrack {
+                kind: OverlayTrackKind::Image,
+                track: 0,
+            }),
+            StackLayer::MainVideo,
+            StackLayer::Overlay(video),
+        ]);
+        assert_eq!(
+            rows(&project)[..4],
+            [
+                (TrackKind::Image, 0),
+                (TrackKind::Clip, 0),
+                (TrackKind::Video, 0),
+                (TrackKind::Keyboard, 0),
+            ]
+        );
+        assert_eq!(
+            TrackRow::MAIN_VIDEO.stack_layer(),
+            Some(StackLayer::MainVideo)
+        );
+        assert_eq!(
+            TrackRow::from_stack_layer(StackLayer::Overlay(video)).stack_layer(),
+            Some(StackLayer::Overlay(video))
+        );
+        assert_eq!(
+            TrackRow {
+                kind: TrackKind::Keyboard,
+                lane: 0
+            }
+            .stack_layer(),
+            None
         );
     }
 

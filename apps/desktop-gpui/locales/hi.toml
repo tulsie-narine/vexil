@@ -148,6 +148,8 @@ media = "मीडिया फ़ाइलें"
 video = "वीडियो फ़ाइलें"
 
 [import.progress]
+loading = "लोड हो रहा है…"
+loading_percent = "लोड हो रहा है… {percent}%"
 analyzing = "वीडियो फ़ाइल का विश्लेषण हो रहा है..."
 complete = "इम्पोर्ट पूरा हुआ!"
 converting = "वीडियो कन्वर्ट हो रहा है... {percent}%"
@@ -824,7 +826,6 @@ import_error = "क्लिप इम्पोर्ट नहीं हो स
 import_error_title = "इम्पोर्ट त्रुटि"
 import_existing = "मौजूदा रिकॉर्डिंग"
 import_mp4 = "MP4 वीडियो…"
-importing = "इम्पोर्ट हो रहा है…"
 mp4_filter = "MP4 वीडियो"
 record = "रिकॉर्ड करें"
 removed_media = "{name} (हटाई गई क्लिप)"
@@ -1624,6 +1625,7 @@ failed = "यह फ़्रेम नहीं मिल सका: {error}"
 tooltip = "इस फ़्रेम को इमेज की तरह इस्तेमाल करें"
 
 [editor.window.header]
+save_as = "इस रूप में सहेजें…"
 delete_recording = "रिकॉर्डिंग हटाएँ"
 export = "एक्सपोर्ट"
 open_bundle = "रिकॉर्डिंग बंडल खोलें"
@@ -1713,7 +1715,17 @@ not_saved_message = "{error}\n\nआपका टाइटल अब भी ए�
 read_failed = "{path} का रिकॉर्डिंग टाइटल पढ़ा नहीं जा सका: {error}"
 save_failed = "{path} का रिकॉर्डिंग टाइटल सेव नहीं हो सका: {error}"
 
+[editor.window.save]
+copy_failed = "प्रोजेक्ट सहेजा नहीं जा सका: {error}"
+exists = "वहाँ इस नाम का प्रोजेक्ट पहले से मौजूद है"
+inside_project = "किसी प्रोजेक्ट को उसी के अंदर नहीं सहेजा जा सकता"
+same_project = "कॉपी सहेजने के लिए कोई दूसरा नाम या फ़ोल्डर चुनें"
+saved = "सहेजा गया"
+saving = "सहेजा जा रहा है…"
+
 [editor.window.track]
+reorder = "क्रम बदलने के लिए खींचें"
+reorder_layer = "लेयर बदलने के लिए खींचें। ऊपर की पंक्तियाँ आगे दिखती हैं।"
 clear_all = "सब साफ़ करें"
 delete = "हटाएँ"
 

@@ -3902,6 +3902,12 @@ pub struct OverlayTrack {
     pub track: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StackLayer {
+    Overlay(OverlayTrack),
+    MainVideo,
+}
+
 #[derive(Type, Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProjectConfiguration {
@@ -3923,6 +3929,10 @@ pub struct ProjectConfiguration {
     /// `overlay_order`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlay_order_with_shapes: Vec<OverlayTrack>,
+    /// Overlays drawn behind the main video. Builds that do not know this
+    /// field draw every overlay above it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlays_behind_main_video: Vec<OverlayTrack>,
     pub captions: Option<CaptionsData>,
     pub keyboard: Option<KeyboardData>,
     pub clips: Vec<ClipConfiguration>,
@@ -4049,6 +4059,7 @@ impl Default for ProjectConfiguration {
             timeline: Default::default(),
             overlay_order: Vec::new(),
             overlay_order_with_shapes: Vec::new(),
+            overlays_behind_main_video: Vec::new(),
             captions: Default::default(),
             keyboard: Default::default(),
             clips: Default::default(),
@@ -4196,6 +4207,7 @@ impl ProjectConfiguration {
         preset.screen_motion_version = self.screen_motion_version;
         preset.overlay_order = self.overlay_order.clone();
         preset.overlay_order_with_shapes = self.overlay_order_with_shapes.clone();
+        preset.overlays_behind_main_video = self.overlays_behind_main_video.clone();
         preset.clips = self.clips.clone();
         preset.markers = self.markers.clone();
         preset.camera_picture = self.camera_picture.clone();
@@ -4212,7 +4224,51 @@ impl ProjectConfiguration {
     }
 
     pub fn has_overlay_order(&self) -> bool {
-        !self.overlay_order().is_empty()
+        !self.overlay_order().is_empty() || !self.overlays_behind_main_video.is_empty()
+    }
+
+    pub fn is_behind_main_video(&self, track: OverlayTrack) -> bool {
+        track.kind != OverlayTrackKind::Mask && self.overlays_behind_main_video.contains(&track)
+    }
+
+    /// The overlays and the main video, top first.
+    pub fn resolved_layer_stack(&self, available: &[OverlayTrack]) -> Vec<StackLayer> {
+        let (behind, above): (Vec<_>, Vec<_>) = self
+            .resolved_overlay_order(available)
+            .into_iter()
+            .partition(|track| self.is_behind_main_video(*track));
+        above
+            .into_iter()
+            .map(StackLayer::Overlay)
+            .chain(std::iter::once(StackLayer::MainVideo))
+            .chain(behind.into_iter().map(StackLayer::Overlay))
+            .collect()
+    }
+
+    pub fn layer_stack(&self) -> Vec<StackLayer> {
+        self.resolved_layer_stack(&self.overlay_tracks())
+    }
+
+    pub fn set_layer_stack(&mut self, stack: &[StackLayer]) {
+        let mut below_main_video = false;
+        let mut order = Vec::with_capacity(stack.len());
+        let mut behind = Vec::new();
+        for layer in stack {
+            match *layer {
+                StackLayer::MainVideo => below_main_video = true,
+                StackLayer::Overlay(track) => {
+                    if order.contains(&track) {
+                        continue;
+                    }
+                    order.push(track);
+                    if below_main_video && track.kind != OverlayTrackKind::Mask {
+                        behind.push(track);
+                    }
+                }
+            }
+        }
+        self.set_overlay_order(order);
+        self.overlays_behind_main_video = behind;
     }
 
     /// Saves `order`, writing the newer kinds only to the field older builds
@@ -7793,7 +7849,7 @@ mod tests {
 
 #[cfg(test)]
 mod overlay_order_tests {
-    use super::{OverlayTrack, OverlayTrackKind, ProjectConfiguration};
+    use super::{OverlayTrack, OverlayTrackKind, ProjectConfiguration, StackLayer};
 
     fn layer(kind: OverlayTrackKind, track: u32) -> OverlayTrack {
         OverlayTrack { kind, track }
@@ -8037,6 +8093,125 @@ mod overlay_order_tests {
         assert_eq!(
             project.overlay_tracks(),
             [layer(OverlayTrackKind::Video, 1), image, low]
+        );
+    }
+
+    #[test]
+    fn old_projects_keep_the_main_video_below_every_overlay() {
+        let project = video_project(serde_json::json!([{"kind": "image", "track": 0}]));
+        assert_eq!(
+            project.layer_stack(),
+            [
+                StackLayer::Overlay(layer(OverlayTrackKind::Image, 0)),
+                StackLayer::Overlay(layer(OverlayTrackKind::Video, 1)),
+                StackLayer::Overlay(layer(OverlayTrackKind::Video, 0)),
+                StackLayer::MainVideo,
+            ]
+        );
+        assert!(
+            serde_json::to_value(&project)
+                .unwrap()
+                .get("overlaysBehindMainVideo")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn overlays_behind_the_main_video_roundtrip_in_their_own_field() {
+        let mut project = video_project(serde_json::json!([]));
+        let image = layer(OverlayTrackKind::Image, 0);
+        let low = layer(OverlayTrackKind::Video, 0);
+        let high = layer(OverlayTrackKind::Video, 1);
+        project.set_layer_stack(&[
+            StackLayer::Overlay(high),
+            StackLayer::MainVideo,
+            StackLayer::Overlay(low),
+            StackLayer::Overlay(image),
+        ]);
+        assert!(project.is_behind_main_video(low));
+        assert!(!project.is_behind_main_video(high));
+        assert_eq!(project.overlay_order, [image]);
+
+        let json = serde_json::to_value(&project).unwrap();
+        assert_eq!(
+            json["overlaysBehindMainVideo"],
+            serde_json::json!([
+                {"kind": "video", "track": 0},
+                {"kind": "image", "track": 0}
+            ])
+        );
+        let restored: ProjectConfiguration = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(
+            restored.layer_stack(),
+            [
+                StackLayer::Overlay(high),
+                StackLayer::MainVideo,
+                StackLayer::Overlay(low),
+                StackLayer::Overlay(image),
+            ]
+        );
+
+        let shipped: ShippedProject = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(
+            shipped.overlay_order,
+            [ShippedTrack {
+                kind: ShippedKind::Image,
+                track: 0
+            }]
+        );
+        let mut older = json;
+        older
+            .as_object_mut()
+            .unwrap()
+            .remove("overlaysBehindMainVideo");
+        let older: ProjectConfiguration = serde_json::from_value(older).unwrap();
+        assert_eq!(older.overlay_tracks(), [high, low, image]);
+        assert_eq!(older.layer_stack().last(), Some(&StackLayer::MainVideo));
+    }
+
+    #[test]
+    fn masks_never_go_behind_the_main_video() {
+        let text = layer(OverlayTrackKind::Text, 0);
+        let mask = layer(OverlayTrackKind::Mask, 0);
+        let mut project = ProjectConfiguration::default();
+        project.set_layer_stack(&[
+            StackLayer::MainVideo,
+            StackLayer::Overlay(mask),
+            StackLayer::Overlay(text),
+        ]);
+        assert_eq!(project.overlays_behind_main_video, [text]);
+        assert_eq!(
+            project.resolved_layer_stack(&[text, mask]),
+            [
+                StackLayer::Overlay(mask),
+                StackLayer::MainVideo,
+                StackLayer::Overlay(text),
+            ]
+        );
+
+        let hand_edited: ProjectConfiguration = serde_json::from_value(serde_json::json!({
+            "overlaysBehindMainVideo": [{"kind": "mask", "track": 0}]
+        }))
+        .unwrap();
+        assert_eq!(
+            hand_edited.resolved_layer_stack(&[mask]),
+            [StackLayer::Overlay(mask), StackLayer::MainVideo]
+        );
+    }
+
+    #[test]
+    fn new_lanes_start_above_the_main_video() {
+        let text = layer(OverlayTrackKind::Text, 0);
+        let image = layer(OverlayTrackKind::Image, 0);
+        let mut project = ProjectConfiguration::default();
+        project.set_layer_stack(&[StackLayer::MainVideo, StackLayer::Overlay(text)]);
+        assert_eq!(
+            project.resolved_layer_stack(&[image, text]),
+            [
+                StackLayer::Overlay(image),
+                StackLayer::MainVideo,
+                StackLayer::Overlay(text),
+            ]
         );
     }
 }

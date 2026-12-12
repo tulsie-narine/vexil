@@ -148,6 +148,8 @@ media = "媒体文件"
 video = "视频文件"
 
 [import.progress]
+loading = "正在加载…"
+loading_percent = "正在加载… {percent}%"
 analyzing = "正在分析视频文件..."
 complete = "导入完成！"
 converting = "正在转换视频... {percent}%"
@@ -824,7 +826,6 @@ import_error = "无法导入片段：{message}"
 import_error_title = "导入错误"
 import_existing = "已有的录制"
 import_mp4 = "MP4 视频…"
-importing = "正在导入…"
 mp4_filter = "MP4 视频"
 record = "录制"
 removed_media = "{name}（已删除的片段）"
@@ -1624,6 +1625,7 @@ failed = "无法获取此帧：{error}"
 tooltip = "将此帧用作图片"
 
 [editor.window.header]
+save_as = "另存为…"
 delete_recording = "删除录制"
 export = "导出"
 open_bundle = "打开录制包"
@@ -1713,7 +1715,17 @@ not_saved_message = "{error}\n\n你的标题仍在编辑器中。请再次尝试
 read_failed = "无法读取 {path} 的录制标题：{error}"
 save_failed = "无法保存 {path} 的录制标题：{error}"
 
+[editor.window.save]
+copy_failed = "无法保存项目：{error}"
+exists = "该位置已存在同名项目"
+inside_project = "无法将项目保存到其自身内部"
+same_project = "请选择其他名称或文件夹来保存副本"
+saved = "已保存"
+saving = "正在保存…"
+
 [editor.window.track]
+reorder = "拖动以重新排序"
+reorder_layer = "拖动以更改图层顺序。越靠上的行显示在越前面。"
 clear_all = "全部清除"
 delete = "删除"
 
