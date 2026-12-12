@@ -2423,6 +2423,9 @@ pub struct VideoSegment {
     pub border_width: f32,
     pub border_color: String,
     pub border_gradient_color: Option<String>,
+    pub content_zoom: f32,
+    pub content_x: f32,
+    pub content_y: f32,
 }
 
 impl Default for VideoSegment {
@@ -2454,6 +2457,9 @@ impl Default for VideoSegment {
             border_width: 0.0,
             border_color: "#ffffff".to_string(),
             border_gradient_color: None,
+            content_zoom: 1.0,
+            content_x: 0.0,
+            content_y: 0.0,
         }
     }
 }

@@ -11767,6 +11767,27 @@ impl EditorWindow {
         cx.notify();
     }
 
+    pub(crate) fn crop_video_to_square(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let output = self
+            .frame_layout
+            .map_or([1920, 1080], |layout| layout.output_size);
+        let (width, height) = (f64::from(output[0].max(1)), f64::from(output[1].max(1)));
+        self.edit_video_segment("video-square", index, window, cx, move |segment| {
+            let side = (segment.size.x * width).min(segment.size.y * height);
+            if side <= 0. {
+                return false;
+            }
+            segment.size = cap_project::XY::new(side / width, side / height);
+            segment.lock_aspect = true;
+            true
+        });
+    }
+
     fn set_video_muted(
         &mut self,
         index: usize,

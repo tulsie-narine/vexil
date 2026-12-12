@@ -607,6 +607,10 @@ to = "〜"
 [editor.panel.video]
 arrange_help = "動画をドラッグして移動します。角を引っ張るとサイズを変更でき、下の回転コントロールで回転できます。"
 border = "枠線"
+content_x = "左右に移動"
+content_y = "上下に移動"
+content_zoom = "ズーム"
+crop_square = "正方形にトリミング (1:1)"
 
 [editor.panel.zoom]
 instant_cut = "瞬時"

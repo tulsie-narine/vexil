@@ -607,6 +607,10 @@ to = "至"
 [editor.panel.video]
 arrange_help = "拖动视频即可移动。拖动角落可调整大小，或使用下方的旋转控件进行旋转。"
 border = "边框"
+content_x = "左右移动"
+content_y = "上下移动"
+content_zoom = "缩放"
+crop_square = "裁剪为正方形 (1:1)"
 
 [editor.panel.zoom]
 instant_cut = "瞬间"

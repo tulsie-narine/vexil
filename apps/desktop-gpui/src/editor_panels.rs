@@ -2825,6 +2825,9 @@ pub enum PanelSlider {
     Video(ImageProperty),
     VideoVolume,
     VideoBorder,
+    VideoZoom,
+    VideoContentX,
+    VideoContentY,
     VideoFadeIn,
     VideoFadeOut,
     Shape(crate::editor_shapes::ShapeProperty),
@@ -3761,6 +3764,8 @@ impl EditorWindow {
             PanelSlider::Image(property) | PanelSlider::Video(property) => property.limits(),
             PanelSlider::VideoVolume => (MIN_VOLUME_DB, MAX_VOLUME_DB, 1.),
             PanelSlider::VideoBorder => (0., 25., 0.5),
+            PanelSlider::VideoZoom => (100., 400., 1.),
+            PanelSlider::VideoContentX | PanelSlider::VideoContentY => (-100., 100., 1.),
             PanelSlider::VideoFadeIn | PanelSlider::VideoFadeOut => {
                 let duration = self
                     .timeline()
@@ -3831,6 +3836,14 @@ impl EditorWindow {
                 .video_segments
                 .get(index)
                 .map_or(0., |segment| property.read_video(segment)),
+            PanelSlider::VideoZoom | PanelSlider::VideoContentX | PanelSlider::VideoContentY => timeline
+                .video_segments
+                .get(index)
+                .map_or(0., |segment| match slider {
+                    PanelSlider::VideoZoom => segment.content_zoom * 100.,
+                    PanelSlider::VideoContentX => segment.content_x * 100.,
+                    _ => segment.content_y * 100.,
+                }),
             PanelSlider::VideoBorder => timeline
                 .video_segments
                 .get(index)
@@ -4002,6 +4015,16 @@ impl EditorWindow {
             PanelSlider::Video(property) => {
                 self.edit_video_segment("video-transform", index, window, cx, move |segment| {
                     property.write_video(segment, value);
+                    true
+                })
+            }
+            PanelSlider::VideoZoom | PanelSlider::VideoContentX | PanelSlider::VideoContentY => {
+                self.edit_video_segment("video-content", index, window, cx, move |segment| {
+                    match slider {
+                        PanelSlider::VideoZoom => segment.content_zoom = (value / 100.).clamp(1., 4.),
+                        PanelSlider::VideoContentX => segment.content_x = (value / 100.).clamp(-1., 1.),
+                        _ => segment.content_y = (value / 100.).clamp(-1., 1.),
+                    }
                     true
                 })
             }
@@ -10517,6 +10540,38 @@ impl EditorWindow {
             .children(border_gradient.filter(|_| has_border).map(|gradient| {
                 self.render_color_input(ColorTarget::VideoBorderGradient(index), &gradient, cx)
             }));
+        panel = panel
+            .child(
+                ui::Button::editor(
+                    &self.theme,
+                    SharedString::from(format!("square-video-{index}")),
+                    ui::ButtonVariant::Gray,
+                    ui::ButtonSize::Sm,
+                )
+                .icon("icons/crop.svg")
+                .label(tr::editor::panel::video::crop_square())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.crop_video_to_square(index, window, cx);
+                })),
+            )
+            .child(self.slider_field(
+                tr::editor::panel::video::content_zoom(),
+                SliderKey::Panel(PanelSlider::VideoZoom, index),
+                "%",
+                cx,
+            ))
+            .child(self.slider_field(
+                tr::editor::panel::video::content_x(),
+                SliderKey::Panel(PanelSlider::VideoContentX, index),
+                "%",
+                cx,
+            ))
+            .child(self.slider_field(
+                tr::editor::panel::video::content_y(),
+                SliderKey::Panel(PanelSlider::VideoContentY, index),
+                "%",
+                cx,
+            ));
         panel
             .child(self.slider_field(
                 tr::editor::panel::audio::volume(),

@@ -96,6 +96,7 @@ pub(crate) struct ImageUniforms {
     border: [f32; 4],
     border_start: [f32; 4],
     border_end: [f32; 4],
+    content: [f32; 4],
 }
 
 struct CachedDraw {
@@ -165,6 +166,7 @@ pub(crate) fn overlay_uniforms(
         border: [0.0; 4],
         border_start: [0.0; 4],
         border_end: [0.0; 4],
+        content: [0.0; 4],
     })
 }
 
@@ -183,6 +185,17 @@ impl ImageUniforms {
         };
         self.flips[2] = scale_x;
         self.flips[3] = scale_y;
+        self
+    }
+
+    pub(crate) fn with_content(mut self, zoom: f32, x: f32, y: f32) -> Self {
+        let finite = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
+        self.content = [
+            finite(zoom, 1.0).clamp(1.0, 4.0),
+            finite(x, 0.0).clamp(-1.0, 1.0),
+            finite(y, 0.0).clamp(-1.0, 1.0),
+            0.0,
+        ];
         self
     }
 

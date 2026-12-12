@@ -607,6 +607,10 @@ to = { text = "to", context = "Sits between the start and end time boxes." }
 [editor.panel.video]
 arrange_help = "Drag the video to move it. Pull a corner to resize, or use the rotation control below to turn it."
 border = "Border"
+content_x = "Move left / right"
+content_y = "Move up / down"
+content_zoom = "Zoom"
+crop_square = "Crop to square (1:1)"
 
 [editor.panel.zoom]
 instant_cut = "Instant"

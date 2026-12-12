@@ -450,6 +450,10 @@ fn editor_panels_match_the_literals_they_replaced() {
             "Drag the video to move it. Pull a corner to resize, or use the rotation control below to turn it.",
         ),
         (tr::editor::panel::video::border(), "Border"),
+        (tr::editor::panel::video::content_x(), "Move left / right"),
+        (tr::editor::panel::video::content_y(), "Move up / down"),
+        (tr::editor::panel::video::content_zoom(), "Zoom"),
+        (tr::editor::panel::video::crop_square(), "Crop to square (1:1)"),
         (tr::editor::panel::image::replace(), "Replace image"),
         (
             tr::editor::panel::image::missing(),

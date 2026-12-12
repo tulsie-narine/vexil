@@ -5,6 +5,7 @@ struct ImageUniforms {
     border: vec4<f32>,
     border_start: vec4<f32>,
     border_end: vec4<f32>,
+    content: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> uniforms: ImageUniforms;
@@ -33,7 +34,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = local / uniforms.center_size.zw + vec2<f32>(0.5);
     let flipped_uv = select(uv, vec2<f32>(1.0) - uv, uniforms.flips.xy > vec2<f32>(0.5));
     let scale = select(vec2<f32>(1.0), uniforms.flips.zw, uniforms.flips.zw > vec2<f32>(0.0));
-    let sample_uv = (flipped_uv - vec2<f32>(0.5)) * scale + vec2<f32>(0.5);
+    let span = scale / max(uniforms.content.x, 1.0);
+    let room = (vec2<f32>(1.0) - span) * 0.5;
+    let sample_uv = (flipped_uv - vec2<f32>(0.5)) * span + vec2<f32>(0.5) + room * uniforms.content.yz;
     let color = textureSample(image_texture, image_sampler, sample_uv);
     let radius = uniforms.rotation_opacity_radius.w;
     let q = abs(local) - uniforms.center_size.zw * 0.5 + vec2<f32>(radius);
