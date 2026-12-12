@@ -3516,6 +3516,34 @@ pub fn detach_clip_audio(
     lanes
 }
 
+pub fn detach_video_audio(timeline: &mut TimelineConfiguration, index: usize) -> Option<u32> {
+    let video = timeline.video_segments.get(index)?;
+    let path = video.audio_path.clone()?;
+    let (start, end) = (video.start, video.end);
+    if end - start < MIN_AUDIO_SEGMENT_DURATION {
+        return None;
+    }
+    let mut audio = default_audio_segment(
+        start,
+        end,
+        free_lane(&timeline.audio_segments, start, end),
+        path,
+        video.name.clone(),
+        (video.source_duration.is_finite() && video.source_duration > 0.0)
+            .then_some(video.source_duration),
+    );
+    audio.trim_start = video.trim_start;
+    audio.volume_db = video.volume_db;
+    audio.fade_in = video.fade_in;
+    audio.fade_out = video.fade_out;
+    let lane = audio.track;
+    insert_audio_segment(timeline, audio);
+    if let Some(video) = timeline.video_segments.get_mut(index) {
+        video.muted = true;
+    }
+    Some(lane)
+}
+
 pub fn set_clip_muted(timeline: &mut TimelineConfiguration, index: usize, muted: bool) -> bool {
     let Some(segment) = timeline.segments.get_mut(index) else {
         return false;
@@ -6613,6 +6641,37 @@ mod tests {
 
         timeline.segments[0].timescale = 2.0;
         assert!(detach_clip_audio(timeline, 0, 0.0, vec![source("fast.ogg", 0.0)]).is_empty());
+    }
+
+    #[test]
+    fn detaching_overlay_video_audio_keeps_its_timing_and_volume() {
+        let mut config = two_clip_config();
+        let timeline = config.timeline.as_mut().unwrap();
+        timeline.video_segments.push(VideoSegment {
+            start: 2.0,
+            end: 6.0,
+            audio_path: Some("overlay/audio.ogg".to_string()),
+            name: "Face".to_string(),
+            source_duration: 30.0,
+            trim_start: 4.0,
+            volume_db: -6.0,
+            ..VideoSegment::default()
+        });
+        timeline.video_segments.push(VideoSegment {
+            start: 0.0,
+            end: 3.0,
+            audio_path: None,
+            ..VideoSegment::default()
+        });
+        assert_eq!(detach_video_audio(timeline, 0), Some(0));
+        assert!(timeline.video_segments[0].muted);
+        let audio = &timeline.audio_segments[0];
+        assert_eq!((audio.start, audio.end), (2.0, 6.0));
+        assert_eq!(audio.trim_start, 4.0);
+        assert_eq!(audio.volume_db, -6.0);
+        assert_eq!(audio.path, "overlay/audio.ogg");
+        assert_eq!(detach_video_audio(timeline, 1), None);
+        assert_eq!(detach_video_audio(timeline, 0), Some(1));
     }
 
     #[test]

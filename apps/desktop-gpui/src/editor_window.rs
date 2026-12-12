@@ -11896,7 +11896,23 @@ impl EditorWindow {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.set_video_muted(index, !muted, window, cx);
                         })),
-                    ),
+                    )
+                    .when(has_audio, |section| {
+                        section.child(
+                            clip_menu_row(
+                                &theme,
+                                "video-menu-detach-audio",
+                                "icons/audio-lines.svg",
+                                tr::editor::window::clip_menu::detach_audio(),
+                                ClipMenuTrailing::None,
+                                true,
+                                false,
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.detach_video_audio(index, window, cx);
+                            })),
+                        )
+                    }),
             )
             .child(divider())
             .child(

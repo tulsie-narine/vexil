@@ -67,6 +67,42 @@ impl EditorWindow {
             .collect()
     }
 
+    pub(super) fn detach_video_audio(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.video_menu = None;
+        let mut lane = None;
+        let changed = self.edit(
+            |timeline| {
+                lane = edits::detach_video_audio(timeline, index);
+                lane.is_some()
+            },
+            window,
+            cx,
+        );
+        let Some(lane) = lane.filter(|_| changed) else {
+            return;
+        };
+        self.finish_detach(lane, window, cx);
+    }
+
+    fn finish_detach(&mut self, lane: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let used = self
+            .project
+            .timeline
+            .as_ref()
+            .map_or(0, |timeline| edits::used_lane_count(&timeline.audio_segments));
+        self.tracks.audio = self.tracks.audio.max(used);
+        self.rebuild_timeline();
+        self.reveal_audio_lane(lane);
+        self.note_edit("detach-audio", Some(TrackKind::Audio));
+        cx.notify();
+        window.refresh();
+    }
+
     pub(super) fn detach_clip_audio(
         &mut self,
         index: usize,
@@ -90,21 +126,8 @@ impl EditorWindow {
             window,
             cx,
         );
-        if !changed {
-            return;
+        if let Some(lane) = lanes.first().copied().filter(|_| changed) {
+            self.finish_detach(lane, window, cx);
         }
-        let used = self
-            .project
-            .timeline
-            .as_ref()
-            .map_or(0, |timeline| edits::used_lane_count(&timeline.audio_segments));
-        self.tracks.audio = self.tracks.audio.max(used);
-        self.rebuild_timeline();
-        if let Some(lane) = lanes.first() {
-            self.reveal_audio_lane(*lane);
-        }
-        self.note_edit("detach-audio", Some(TrackKind::Audio));
-        cx.notify();
-        window.refresh();
     }
 }
