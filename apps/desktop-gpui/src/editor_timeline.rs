@@ -1362,6 +1362,9 @@ pub enum SegmentDetail {
         enabled: bool,
         source_duration: f64,
         muted: bool,
+        audio_path: Option<SharedString>,
+        trim_start: f64,
+        volume_db: f64,
     },
     /// `TL/ClipTrack.tsx`. `start`/`end` above are the **output-time** box;
     /// these carry the recording-domain numbers the label reads.
@@ -1861,6 +1864,9 @@ impl TimelineModel {
                     enabled: segment.enabled,
                     source_duration: segment.source_duration,
                     muted: segment.muted,
+                    audio_path: segment.audio_path.clone().map(SharedString::from),
+                    trim_start: segment.trim_start,
+                    volume_db: f64::from(segment.volume_db),
                 },
             })
             .collect();
@@ -3456,6 +3462,26 @@ fn render_segment(
         path,
         trim_start,
         volume_db,
+        ..
+    } = &segment.detail
+    {
+        fill = fill.child(render_imported_waveform(
+            model,
+            index,
+            segment,
+            (path, *trim_start, *volume_db),
+            view,
+            width,
+            height,
+            color,
+        ));
+    }
+
+    if let SegmentDetail::Video {
+        audio_path: Some(path),
+        trim_start,
+        volume_db,
+        muted: false,
         ..
     } = &segment.detail
     {

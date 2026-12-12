@@ -29,7 +29,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     );
     let uv = local / uniforms.center_size.zw + vec2<f32>(0.5);
     let flipped_uv = select(uv, vec2<f32>(1.0) - uv, uniforms.flips.xy > vec2<f32>(0.5));
-    let color = textureSample(image_texture, image_sampler, flipped_uv);
+    let scale = select(vec2<f32>(1.0), uniforms.flips.zw, uniforms.flips.zw > vec2<f32>(0.0));
+    let sample_uv = (flipped_uv - vec2<f32>(0.5)) * scale + vec2<f32>(0.5);
+    let color = textureSample(image_texture, image_sampler, sample_uv);
     let radius = uniforms.rotation_opacity_radius.w;
     let q = abs(local) - uniforms.center_size.zw * 0.5 + vec2<f32>(radius);
     let distance = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;

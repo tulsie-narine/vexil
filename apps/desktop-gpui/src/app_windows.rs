@@ -2207,7 +2207,10 @@ async fn close_editor_and_delete(
     .unwrap_or_else(|error| Err(tr::dialog::delete_recording::failed(error)));
     cx.update(|cx| {
         cx.global_mut::<AppWindows>().deleting_editors.remove(&key);
-        quit_when_no_editors(cx);
+        let windows = cx.global::<AppWindows>();
+        if windows.editors.is_empty() && windows.deleting_editors.is_empty() {
+            crate::audio_project::open_blank_in_editor(cx);
+        }
     });
     match result {
         Ok(()) => {

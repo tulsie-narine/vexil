@@ -2333,6 +2333,7 @@ pub struct EditorWindow {
     pub(crate) tracks: TrackLanes,
     toolbar_menu: Option<OpenToolbarMenu>,
     text_menu: Option<OpenTextMenu>,
+    video_menu: Option<OpenVideoMenu>,
     text_style_clipboard: Option<crate::editor_panels::TextStyle>,
     frame_controls: frame::FrameControls,
     add_track: Option<AddTrackMenu>,
@@ -2739,6 +2740,11 @@ struct OpenTextMenu {
     placement: ClipSpeedMenu,
 }
 
+struct OpenVideoMenu {
+    index: usize,
+    placement: ClipSpeedMenu,
+}
+
 impl EditorWindow {
     pub fn new(project_path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::theme::bind_window(window, cx);
@@ -3080,6 +3086,7 @@ impl EditorWindow {
             tracks: TrackLanes::from_project(&ProjectConfiguration::default(), false),
             toolbar_menu: None,
             text_menu: None,
+            video_menu: None,
             text_style_clipboard: None,
             frame_controls: frame::FrameControls::default(),
             add_track: None,
@@ -5112,6 +5119,12 @@ impl EditorWindow {
             cx.stop_propagation();
             return;
         }
+        if self.video_menu.is_some() && event.keystroke.key.as_str() == "escape" {
+            self.video_menu = None;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.text_menu.is_some() && event.keystroke.key.as_str() == "escape" {
             self.text_menu = None;
             cx.stop_propagation();
@@ -5321,6 +5334,7 @@ impl EditorWindow {
                     || self.sidebar.menu.is_some()
                     || self.toolbar_menu.is_some()
                     || self.text_menu.is_some()
+                    || self.video_menu.is_some()
                     || self.add_track.is_some()
                     || self.clip_speed.is_some()
                     || self.transition_popover.is_some()
@@ -9871,6 +9885,7 @@ impl EditorWindow {
         self.sidebar.menu.is_some()
             || self.toolbar_menu.is_some()
             || self.text_menu.is_some()
+            || self.video_menu.is_some()
             || self.range.menu.is_some()
             || self.add_track.is_some()
             || self.clip_speed.is_some()
@@ -11484,6 +11499,7 @@ impl EditorWindow {
         match kind {
             TrackKind::Clip => self.open_clip_menu_at(index, event.position, window, cx),
             TrackKind::Text => self.open_text_menu_at(index, event.position, window, cx),
+            TrackKind::Video => self.open_video_menu_at(index, event.position, window, cx),
             _ => self.open_timeline_menu(event.position, window, cx),
         }
     }
@@ -11719,6 +11735,176 @@ impl EditorWindow {
                 .into_any_element(),
         )
     }
+
+    fn open_video_menu_at(
+        &mut self,
+        index: usize,
+        origin: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = self.focus_handle_for_menu();
+        window.focus(&focus, cx);
+        self.clip_speed = None;
+        self.text_menu = None;
+        self.add_track = None;
+        self.video_menu = Some(OpenVideoMenu {
+            index,
+            placement: clip_menu_placement(index, origin, window.viewport_size(), CLIP_MENU_WIDTH),
+        });
+        cx.notify();
+    }
+
+    fn set_video_muted(
+        &mut self,
+        index: usize,
+        muted: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_video_segment("video-mute", index, window, cx, move |segment| {
+            if segment.muted == muted {
+                return false;
+            }
+            segment.muted = muted;
+            true
+        });
+    }
+
+    fn render_video_menu(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let menu = self.video_menu.as_ref()?;
+        let theme = self.theme;
+        let timeline = self.project.timeline.as_ref()?;
+        let segment = timeline.video_segments.get(menu.index)?;
+        let index = menu.index;
+        let muted = segment.muted;
+        let has_audio = segment.audio_path.is_some();
+        let title: SharedString = segment.name.clone().into();
+        let summary = crate::editor_clips::format_clip_duration(segment.end - segment.start);
+        let divider = || div().h(px(1.)).bg(Hsla::from(theme.editor.line));
+
+        let mut card = div()
+            .id("video-menu-popover")
+            .absolute()
+            .left(menu.placement.left)
+            .w(px(CLIP_MENU_WIDTH))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(theme.editor.pop_line())
+            .bg(theme.editor.pop_bg())
+            .p(px(6.))
+            .shadow(theme.editor.pop_shadow())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+            );
+        card = match menu.placement.anchor {
+            ClipMenuAnchor::Above { bottom } => card.bottom(bottom),
+            ClipMenuAnchor::Below { top } => card.top(top),
+        };
+
+        let card = card
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(8.))
+                    .pt(px(4.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(Hsla::from(theme.editor.text_1))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(10.5))
+                            .text_color(Hsla::from(theme.editor.text_3))
+                            .child(summary),
+                    ),
+            )
+            .child(divider())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(self.slider_field_disabled(
+                        tr::editor::window::clip_menu::volume(),
+                        crate::editor_sidebar::SliderKey::Panel(
+                            crate::editor_panels::PanelSlider::VideoVolume,
+                            index,
+                        ),
+                        "dB",
+                        muted || !has_audio,
+                        cx,
+                    ))
+                    .child(
+                        clip_menu_toggle_row(
+                            &theme,
+                            "video-menu-mute",
+                            "icons/volume-x.svg",
+                            tr::editor::window::clip_menu::mute_clip(),
+                            tr::editor::window::clip_menu::mute_clip_description(),
+                            muted,
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.set_video_muted(index, !muted, window, cx);
+                        })),
+                    ),
+            )
+            .child(divider())
+            .child(
+                clip_menu_row(
+                    &theme,
+                    "video-menu-delete",
+                    "icons/trash.svg",
+                    tr::editor::window::text_menu::delete_segment(),
+                    ClipMenuTrailing::Kbd("backspace"),
+                    true,
+                    true,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.video_menu = None;
+                    this.delete_selection(window, cx);
+                    cx.notify();
+                })),
+            );
+
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    div()
+                        .id("video-menu-backdrop")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.video_menu = None;
+                            cx.notify();
+                        })),
+                )
+                .child(card)
+                .into_any_element(),
+        )
+    }
+
 
     fn set_clip_timescale(
         &mut self,
@@ -16154,6 +16340,7 @@ impl Render for EditorWindow {
             .children(self.with_style_controls(|this| this.render_sidebar_menu(cx)))
             .children(self.render_toolbar_menu(cx))
             .children(self.render_text_menu(cx))
+            .children(self.render_video_menu(cx))
             .children(self.render_frame_controls(window, cx))
             .children(self.render_add_track_popover(cx))
             .children(self.render_shape_tool_popover(cx))

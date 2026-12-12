@@ -162,6 +162,25 @@ pub(crate) fn overlay_uniforms(
     })
 }
 
+impl ImageUniforms {
+    pub(crate) fn cover_fit(mut self, width: u32, height: u32) -> Self {
+        let (box_width, box_height) = (self.center_size[2], self.center_size[3]);
+        if width == 0 || height == 0 || box_width <= 0.0 || box_height <= 0.0 {
+            return self;
+        }
+        let source = width as f32 / height as f32;
+        let target = box_width / box_height;
+        let (scale_x, scale_y) = if source > target {
+            (target / source, 1.0)
+        } else {
+            (1.0, source / target)
+        };
+        self.flips[2] = scale_x;
+        self.flips[3] = scale_y;
+        self
+    }
+}
+
 fn visible_images(
     segments: &[ImageSegment],
     frame_number: u32,

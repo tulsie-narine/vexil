@@ -189,18 +189,19 @@ impl VideoOverlayLayer {
                 .prepare_slot(constants, &key, &video, mode, uniforms.frame_number)
                 .await?
             {
+                let fitted = video.uniforms.cover_fit(texture.width(), texture.height());
                 let slot = self.slots.get_mut(&key).expect("slot was just prepared");
                 let group = match &slot.cached_group {
                     Some((cached_uniforms, cached_texture, group))
-                        if *cached_uniforms == video.uniforms && *cached_texture == texture =>
+                        if *cached_uniforms == fitted && *cached_texture == texture =>
                     {
                         group.clone()
                     }
                     _ => {
                         let group =
                             self.quad
-                                .bind_group(&constants.device, &texture, video.uniforms);
-                        slot.cached_group = Some((video.uniforms, texture, group.clone()));
+                                .bind_group(&constants.device, &texture, fitted);
+                        slot.cached_group = Some((fitted, texture, group.clone()));
                         group
                     }
                 };
