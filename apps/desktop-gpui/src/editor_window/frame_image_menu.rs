@@ -87,12 +87,6 @@ impl EditorWindow {
             self.stop_playback(cx);
         }
         let time = self.playhead.max(0.0);
-        let recording = self
-            .summary()
-            .map(|summary| summary.pretty_name.clone())
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| "Cap Recording".into());
-        let name = frame_image::capture_name(&recording, time);
         tracing::info!(?action, time, "frame to image");
         let render = frame_image::render(
             self.project_path.clone(),
@@ -100,14 +94,7 @@ impl EditorWindow {
             time,
             cx,
         );
-        let copy = matches!(action, Action::Copy | Action::CopyText).then(frame_image::begin_copy);
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        let text_guard = copy
-            .filter(|_| action == Action::CopyText)
-            .map(crate::text_capture::guard_frame_copy);
-        if action == Action::CopyText {
-            self.show_notice(tr::editor::window::frame_image::reading(), window, cx);
-        }
+        let copy = frame_image::begin_copy();
         cx.spawn_in(window, async move |this, cx| {
             let notice = |message: String, cx: &mut gpui::AsyncWindowContext| {
                 this.update_in(cx, |this, window, cx| this.show_notice(message, window, cx))
@@ -126,95 +113,16 @@ impl EditorWindow {
                     return;
                 }
             };
-            match action {
-                Action::Copy => {
-                    let Some(copy) = copy else { return };
-                    let copied = match cx.update(|_, cx| frame_image::copy(image, copy, cx)) {
-                        Ok(task) => task.await,
-                        Err(_) => return,
-                    };
-                    match copied {
-                        Ok(true) => notice(tr::editor::window::frame_image::copied().into(), cx),
-                        Ok(false) => {}
-                        Err(error) => {
-                            tracing::error!("copying the frame failed: {error}");
-                            notice(tr::editor::window::frame_image::failed(error), cx);
-                        }
-                    }
-                }
-                Action::Edit | Action::Pin => {
-                    let saved = cx
-                        .background_executor()
-                        .spawn(async move {
-                            frame_image::write_capture(
-                                &crate::library::screenshots_dir(),
-                                &name,
-                                &image,
-                            )
-                        })
-                        .await;
-                    match saved {
-                        Ok(png) => {
-                            tracing::info!(path = %png.display(), ?action, "frame saved as a capture");
-                            this.update_in(cx, |_, _, cx| {
-                                cx.defer(move |cx| {
-                                    frame_image::capture_added(cx);
-                                    if action == Action::Edit {
-                                        crate::app_windows::open_screenshot_editor_without_done(
-                                            png, cx,
-                                        );
-                                    } else {
-                                        crate::pinned_screenshots::pin_screenshot(png, cx);
-                                    }
-                                });
-                            })
-                            .ok();
-                        }
-                        Err(error) => {
-                            tracing::error!("saving the frame failed: {error}");
-                            notice(tr::editor::window::frame_image::failed(error), cx);
-                        }
-                    }
-                }
-                Action::CopyText => {
-                    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-                    let Some(current) = text_guard else { return };
-                    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-                    {
-                        if !current() { return; }
-                        let Ok(wait) = cx.update(|_, cx| crate::text_capture::frame_reader(cx)) else { return };
-                        if let Some(wait) = wait && (wait.await.is_err() || !current() || this.upgrade().is_none()) {
-                            return;
-                        }
-                    }
-                    let found = cx
-                        .background_executor()
-                        .spawn(async move { frame_image::recognize(&image) })
-                        .await;
-                    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-                    if !current() { return; }
-                    match found {
-                        Ok(Some(_)) if !copy.is_some_and(frame_image::is_latest_copy) => {}
-                        Ok(Some(clip)) => {
-                            let written = cx
-                                .update(|_, cx| clip.write(cx))
-                                .unwrap_or_else(|_| Err("The editor closed".into()));
-                            match written {
-                                Ok(()) => notice(frame_image::text_result(&clip.clip), cx),
-                                Err(error) => {
-                                    tracing::error!("copying the frame's text failed: {error}");
-                                    notice(tr::editor::window::frame_image::failed(error), cx);
-                                }
-                            }
-                        }
-                        Ok(None) => {
-                            notice(tr::editor::window::frame_image::no_text().into(), cx)
-                        }
-                        Err(error) => {
-                            tracing::error!("reading the frame's text failed: {error}");
-                            notice(tr::editor::window::frame_image::failed(error), cx);
-                        }
-                    }
+            let copied = match cx.update(|_, cx| frame_image::copy(image, copy, cx)) {
+                Ok(task) => task.await,
+                Err(_) => return,
+            };
+            match copied {
+                Ok(true) => notice(tr::editor::window::frame_image::copied().into(), cx),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::error!("copying the frame failed: {error}");
+                    notice(tr::editor::window::frame_image::failed(error), cx);
                 }
             }
         })

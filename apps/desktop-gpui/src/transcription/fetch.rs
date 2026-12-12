@@ -244,9 +244,38 @@ pub const SPACE_HEADROOM: u64 = 512 * 1024 * 1024;
 /// `Some(missing bytes)` when the volume holding `dir` is too full for
 /// `bytes` more of download, `None` when it fits or its free space is unknown.
 pub fn missing_space(dir: &std::path::Path, bytes: u64) -> Option<u64> {
-    let free = crate::meetings::health::free_bytes(dir)?;
+    let free = free_bytes(dir)?;
     let needed = space_needed(bytes);
     (free < needed).then(|| needed - free)
+}
+
+/// Free space on the volume holding `path`, in bytes.
+pub(crate) fn free_bytes(path: &std::path::Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut free = 0u64;
+        let ok = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(free)
+    }
 }
 
 /// A size for the not-enough-space message, rounded up to a tenth of a GB.

@@ -602,6 +602,7 @@ pub enum CanvasSelection {
     Mask(usize),
     Text(usize),
     Image(usize),
+    Video(usize),
     Captions,
     Shape(usize),
 }
@@ -614,6 +615,7 @@ impl CanvasSelection {
             Self::Mask(_) => tr::editor::canvas::mask().into(),
             Self::Text(_) => tr::editor::canvas::text_item().into(),
             Self::Image(_) => tr::editor::canvas::image().into(),
+            Self::Video(_) => tr::editor::timeline::track::video().into(),
             Self::Captions => tr::editor::canvas::captions().into(),
             Self::Shape(_) => tr::editor::canvas::shape().into(),
         }
@@ -626,6 +628,7 @@ impl CanvasSelection {
             Self::Mask(index) => format!("canvas-mask-{index}").into(),
             Self::Text(index) => format!("canvas-text-{index}").into(),
             Self::Image(index) => format!("canvas-image-{index}").into(),
+            Self::Video(index) => format!("canvas-video-{index}").into(),
             Self::Captions => "canvas-captions".into(),
             Self::Shape(index) => format!("canvas-shape-{index}").into(),
         }
@@ -636,6 +639,7 @@ impl CanvasSelection {
             Self::Mask(index) => Some((TrackKind::Mask, index)),
             Self::Text(index) => Some((TrackKind::Text, index)),
             Self::Image(index) => Some((TrackKind::Image, index)),
+            Self::Video(index) => Some((TrackKind::Video, index)),
             Self::Shape(index) => Some((TrackKind::Shape, index)),
             _ => None,
         }
@@ -806,6 +810,24 @@ impl EditorWindow {
         }
         let t = self.preview_or_playhead();
         if let Some(timeline) = self.project.timeline.as_ref() {
+            for (index, segment) in timeline.video_segments.iter().enumerate() {
+                if exclude == CanvasSelection::Video(index)
+                    || !segment.is_active_at(t)
+                    || segment.opacity <= 0.
+                {
+                    continue;
+                }
+                if let Some(rect) = self.element_rect(CanvasSelection::Video(index)) {
+                    rects.push(image_axis_bounds(
+                        rect,
+                        (
+                            f64::from(layout.output_size[0]),
+                            f64::from(layout.output_size[1]),
+                        ),
+                        f64::from(segment.rotation),
+                    ));
+                }
+            }
             for (index, segment) in timeline.image_segments.iter().enumerate() {
                 if exclude == CanvasSelection::Image(index)
                     || !segment.is_active_at(t)
@@ -900,6 +922,7 @@ impl EditorWindow {
             | CanvasSelection::Mask(_)
             | CanvasSelection::Text(_)
             | CanvasSelection::Image(_)
+            | CanvasSelection::Video(_)
             | CanvasSelection::Captions => true,
             CanvasSelection::Shape(_) => true,
         };
@@ -939,6 +962,7 @@ impl EditorWindow {
             CanvasSelection::Mask(_)
             | CanvasSelection::Text(_)
             | CanvasSelection::Image(_)
+            | CanvasSelection::Video(_)
             | CanvasSelection::Shape(_)
             | CanvasSelection::Captions => true,
         };
@@ -1150,24 +1174,17 @@ impl EditorWindow {
                 CanvasSelection::Mask(_)
                 | CanvasSelection::Text(_)
                 | CanvasSelection::Image(_)
+                | CanvasSelection::Video(_)
                 | CanvasSelection::Shape(_) => {
-                    let (rect, guides) = if let CanvasSelection::Image(index) = element {
-                        let Some(segment) = self
-                            .project
-                            .timeline
-                            .as_ref()
-                            .and_then(|timeline| timeline.image_segments.get(index))
-                        else {
-                            return;
-                        };
+                    let (rect, guides) = if let Some(media) = self.media_props(element) {
                         (
                             image_resize_rect(
                                 start,
                                 size,
                                 delta,
                                 (dir_x, dir_y),
-                                f64::from(segment.rotation),
-                                segment.lock_aspect,
+                                media.rotation,
+                                media.lock_aspect,
                             ),
                             Vec::new(),
                         )
@@ -1205,15 +1222,10 @@ impl EditorWindow {
             CanvasSelection::Mask(_)
             | CanvasSelection::Text(_)
             | CanvasSelection::Image(_)
+            | CanvasSelection::Video(_)
             | CanvasSelection::Shape(_) => {
-                let bounds = if let CanvasSelection::Image(index) = element {
-                    let rotation = self
-                        .project
-                        .timeline
-                        .as_ref()
-                        .and_then(|timeline| timeline.image_segments.get(index))
-                        .map_or(0., |segment| f64::from(segment.rotation));
-                    image_axis_bounds(start, size, rotation)
+                let bounds = if let Some(media) = self.media_props(element) {
+                    image_axis_bounds(start, size, media.rotation)
                 } else {
                     start
                 };
@@ -1242,6 +1254,7 @@ impl EditorWindow {
             CanvasSelection::Mask(_)
             | CanvasSelection::Text(_)
             | CanvasSelection::Image(_)
+            | CanvasSelection::Video(_)
             | CanvasSelection::Shape(_) => {
                 self.canvas_overlay_rect = Some(optimistic);
                 self.write_overlay_rect(element, optimistic, cx);
@@ -1296,6 +1309,9 @@ impl EditorWindow {
                 CanvasSelection::Image(index) => {
                     tracing::info!(index, "canvas image drag");
                 }
+                CanvasSelection::Video(index) => {
+                    tracing::info!(index, "canvas video drag");
+                }
                 CanvasSelection::Captions => tracing::info!(
                     position = ?self
                         .project
@@ -1327,15 +1343,10 @@ impl EditorWindow {
         if !self.canvas_overlay_visible() || matches!(selected, CanvasSelection::Shape(_)) {
             return false;
         }
-        if let CanvasSelection::Image(index) = selected
+        if matches!(selected, CanvasSelection::Image(_) | CanvasSelection::Video(_))
             && !self
-                .project
-                .timeline
-                .as_ref()
-                .and_then(|timeline| timeline.image_segments.get(index))
-                .is_some_and(|segment| {
-                    segment.is_active_at(self.preview_or_playhead()) && segment.opacity > 0.
-                })
+                .media_props(selected)
+                .is_some_and(|media| media.visible)
         {
             return false;
         }
@@ -1360,6 +1371,7 @@ impl EditorWindow {
             CanvasSelection::Mask(_)
             | CanvasSelection::Text(_)
             | CanvasSelection::Image(_)
+            | CanvasSelection::Video(_)
             | CanvasSelection::Shape(_) => overlay_nudge_center(rect, direction, shift),
             CanvasSelection::Captions => {
                 self.make_captions_manual(rect, cx);
@@ -1383,6 +1395,7 @@ impl EditorWindow {
             CanvasSelection::Mask(_)
             | CanvasSelection::Text(_)
             | CanvasSelection::Image(_)
+            | CanvasSelection::Video(_)
             | CanvasSelection::Shape(_) => {
                 self.canvas_overlay_rect = Some(optimistic);
                 self.write_overlay_rect(selected, optimistic, cx);
@@ -1525,6 +1538,23 @@ impl EditorWindow {
                     h: segment.size.y,
                 })
             }
+            CanvasSelection::Video(index) => {
+                if self
+                    .canvas_drag
+                    .as_ref()
+                    .is_some_and(|drag| drag.element == element)
+                    && let Some(rect) = self.canvas_overlay_rect
+                {
+                    return Some(rect);
+                }
+                let segment = self.project.timeline.as_ref()?.video_segments.get(index)?;
+                Some(NormRect {
+                    x: segment.center.x - segment.size.x / 2.,
+                    y: segment.center.y - segment.size.y / 2.,
+                    w: segment.size.x,
+                    h: segment.size.y,
+                })
+            }
             CanvasSelection::Mask(index) => {
                 if self
                     .canvas_drag
@@ -1582,6 +1612,13 @@ impl EditorWindow {
         match element {
             CanvasSelection::Image(index) => {
                 let Some(segment) = timeline.image_segments.get_mut(index) else {
+                    return;
+                };
+                segment.center = center;
+                segment.size = size;
+            }
+            CanvasSelection::Video(index) => {
+                let Some(segment) = timeline.video_segments.get_mut(index) else {
                     return;
                 };
                 segment.center = center;
@@ -1719,6 +1756,12 @@ impl EditorWindow {
         let time = self.preview_or_playhead();
         let overlay_order = self.project.overlay_tracks();
         if let Some(timeline) = self.project.timeline.as_ref() {
+            for index in visible_video_order(&timeline.video_segments, time) {
+                let element = CanvasSelection::Video(index);
+                if let Some(rect) = self.element_rect(element) {
+                    layer = layer.child(self.render_image_box(element, rect, (cw, ch), cx));
+                }
+            }
             for track in overlay_order.iter().rev() {
                 match track.kind {
                     OverlayTrackKind::Mask => {
@@ -1754,9 +1797,10 @@ impl EditorWindow {
                                         && segment.opacity > 0.
                                 })
                         {
-                            if let Some(rect) = self.element_rect(CanvasSelection::Image(index)) {
+                            let element = CanvasSelection::Image(index);
+                            if let Some(rect) = self.element_rect(element) {
                                 layer =
-                                    layer.child(self.render_image_box(index, rect, (cw, ch), cx));
+                                    layer.child(self.render_image_box(element, rect, (cw, ch), cx));
                             }
                         }
                     }
@@ -1849,6 +1893,7 @@ impl EditorWindow {
             CanvasSelection::Mask(_)
             | CanvasSelection::Text(_)
             | CanvasSelection::Image(_)
+            | CanvasSelection::Video(_)
             | CanvasSelection::Shape(_) => (true, true, None),
             CanvasSelection::Captions => (true, true, None),
         };
@@ -2900,6 +2945,7 @@ mod tests {
             camera3d_segments: Vec::new(),
             style_segments: Vec::new(),
             image_segments: Vec::new(),
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
         };
         timeline
@@ -3149,6 +3195,24 @@ fn image_axis_bounds(rect: NormRect, canvas: (f64, f64), rotation: f64) -> NormR
     }
 }
 
+fn visible_video_order(segments: &[cap_project::VideoSegment], time: f64) -> Vec<usize> {
+    let mut order: Vec<usize> = segments
+        .iter()
+        .enumerate()
+        .filter(|(_, segment)| segment.is_active_at(time) && segment.opacity > 0.)
+        .map(|(index, _)| index)
+        .collect();
+    order.sort_by_key(|index| (segments[*index].track, *index));
+    order
+}
+
+#[derive(Debug, Clone, Copy)]
+struct MediaProps {
+    rotation: f64,
+    lock_aspect: bool,
+    visible: bool,
+}
+
 fn image_hit(rect: NormRect, canvas: (f64, f64), rotation: f64, point: (f64, f64)) -> bool {
     let local = rotate_point(
         (
@@ -3205,20 +3269,42 @@ fn image_resize_rect(
 }
 
 impl EditorWindow {
+    fn media_props(&self, element: CanvasSelection) -> Option<MediaProps> {
+        let timeline = self.project.timeline.as_ref()?;
+        let time = self.preview_or_playhead();
+        match element {
+            CanvasSelection::Image(index) => {
+                timeline
+                    .image_segments
+                    .get(index)
+                    .map(|segment| MediaProps {
+                        rotation: f64::from(segment.rotation),
+                        lock_aspect: segment.lock_aspect,
+                        visible: segment.is_active_at(time) && segment.opacity > 0.,
+                    })
+            }
+            CanvasSelection::Video(index) => {
+                timeline
+                    .video_segments
+                    .get(index)
+                    .map(|segment| MediaProps {
+                        rotation: f64::from(segment.rotation),
+                        lock_aspect: segment.lock_aspect,
+                        visible: segment.is_active_at(time) && segment.opacity > 0.,
+                    })
+            }
+            _ => None,
+        }
+    }
+
     fn render_image_box(
         &self,
-        index: usize,
+        element: CanvasSelection,
         rect: NormRect,
         canvas: (f32, f32),
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let element = CanvasSelection::Image(index);
-        let rotation = self
-            .project
-            .timeline
-            .as_ref()
-            .and_then(|timeline| timeline.image_segments.get(index))
-            .map_or(0., |segment| f64::from(segment.rotation));
+        let rotation = self.media_props(element).map_or(0., |media| media.rotation);
         let size = (f64::from(canvas.0), f64::from(canvas.1));
         let corners = image_corners(rect, size, rotation);
         let show = self.canvas_selection == Some(element) || self.hovered_canvas == Some(element);
@@ -3286,7 +3372,8 @@ impl EditorWindow {
                 layer = layer.child(
                     div()
                         .id(SharedString::from(format!(
-                            "image-handle-{index}-{dx}-{dy}"
+                            "{}-handle-{dx}-{dy}",
+                            element.element_id()
                         )))
                         .absolute()
                         .left(px(x as f32 - 6.))
@@ -3355,5 +3442,51 @@ mod style_image_tests {
                 assert!(next.w > 0. && next.h > 0.);
             }
         }
+    }
+
+    #[test]
+    fn video_canvas_order_follows_tracks_and_skips_hidden_segments() {
+        let segment = |track: u32, start: f64, opacity: f32| cap_project::VideoSegment {
+            start,
+            end: start + 2.,
+            track,
+            opacity,
+            ..Default::default()
+        };
+        let segments = [
+            segment(2, 0., 1.),
+            segment(0, 0., 1.),
+            segment(1, 5., 1.),
+            segment(1, 0., 0.),
+            segment(0, 0.5, 1.),
+        ];
+        assert_eq!(visible_video_order(&segments, 1.), vec![1, 4, 0]);
+        assert!(visible_video_order(&segments, 10.).is_empty());
+    }
+
+    #[test]
+    fn video_canvas_selection_maps_to_its_timeline_segment() {
+        let element = CanvasSelection::Video(3);
+        assert_eq!(element.timeline_selection(), Some((TrackKind::Video, 3)));
+        assert_ne!(element.element_id(), CanvasSelection::Image(3).element_id());
+        assert_ne!(element, CanvasSelection::Image(3));
+    }
+
+    #[test]
+    fn video_canvas_rotated_resize_and_hit_match_images() {
+        let start = NormRect {
+            x: 0.25,
+            y: 0.25,
+            w: 0.5,
+            h: 0.28125,
+        };
+        let canvas = (1920., 1080.);
+        let next = image_resize_rect(start, canvas, (96., 0.), (1, 1), 30., true);
+        assert!((next.w / next.h - start.w / start.h).abs() < 1e-9);
+        assert!((next.w - start.w).abs() > 1e-6);
+        assert!(image_hit(next, canvas, 30., (
+            (next.x + next.w / 2.) * canvas.0,
+            (next.y + next.h / 2.) * canvas.1,
+        )));
     }
 }

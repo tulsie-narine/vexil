@@ -11,10 +11,6 @@
 //! the main thread, and every caller sits inside a `Window` update, so that
 //! holds by construction.
 
-/// `MAIN_PANEL_LEVEL` in `windows.rs`: above normal windows and the Dock's
-/// auto-hide reveal, below context menus.
-pub const MAIN_WINDOW_LEVEL: isize = 100;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg(any(target_os = "linux", test))]
 pub(crate) enum LinuxFileDialogError {
@@ -687,109 +683,6 @@ pub(crate) fn clipboard_file_path(path: &std::path::Path) -> Result<std::path::P
     Ok(path)
 }
 
-// Prepares finish in completion order, not click order, so only the newest
-// request may write: an older copy finishing late must not replace a newer one.
-struct ClipboardWrites {
-    latest: std::sync::atomic::AtomicU64,
-}
-
-impl ClipboardWrites {
-    const fn new() -> Self {
-        Self {
-            latest: std::sync::atomic::AtomicU64::new(0),
-        }
-    }
-
-    fn request(&self) -> u64 {
-        self.latest
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            + 1
-    }
-
-    fn is_current(&self, id: u64) -> bool {
-        self.latest.load(std::sync::atomic::Ordering::SeqCst) == id
-    }
-}
-
-static CLIPBOARD_WRITES: ClipboardWrites = ClipboardWrites::new();
-
-#[cfg(test)]
-#[derive(Default)]
-pub(crate) struct TestImageWrites(pub std::cell::Cell<usize>);
-
-#[cfg(test)]
-impl gpui::Global for TestImageWrites {}
-
-pub fn copy_image_to_clipboard(
-    path: std::path::PathBuf,
-    cx: &gpui::App,
-) -> gpui::Task<Result<(), String>> {
-    let copy = crate::screenshot_output::clipboard::begin_copy();
-    copy_claimed_image_to_clipboard(path, copy, cx)
-}
-
-pub fn copy_claimed_image_to_clipboard(
-    path: std::path::PathBuf,
-    copy: u64,
-    cx: &gpui::App,
-) -> gpui::Task<Result<(), String>> {
-    let copied = try_copy_claimed_image_to_clipboard(path, copy, cx);
-    cx.spawn(async move |_| copied.await.map(drop))
-}
-
-pub(crate) fn try_copy_claimed_image_to_clipboard(
-    path: std::path::PathBuf,
-    copy: u64,
-    cx: &gpui::App,
-) -> gpui::Task<Result<bool, String>> {
-    let current = move || crate::screenshot_output::clipboard::is_latest(copy);
-    if !current() {
-        return gpui::Task::ready(Ok(false));
-    }
-    try_copy_image_to_clipboard_while(path, cx, current)
-}
-
-/// [`copy_image_to_clipboard`] whose write also goes only if `current`,
-/// asked right before it, still says so.
-pub fn copy_image_to_clipboard_while(
-    path: std::path::PathBuf,
-    cx: &gpui::App,
-    current: impl FnOnce() -> bool + 'static,
-) -> gpui::Task<Result<(), String>> {
-    let copied = try_copy_image_to_clipboard_while(path, cx, current);
-    cx.spawn(async move |_| copied.await.map(drop))
-}
-
-fn try_copy_image_to_clipboard_while(
-    path: std::path::PathBuf,
-    cx: &gpui::App,
-    current: impl FnOnce() -> bool + 'static,
-) -> gpui::Task<Result<bool, String>> {
-    let id = CLIPBOARD_WRITES.request();
-    cx.spawn(async move |cx| {
-        let image = cx
-            .background_executor()
-            .spawn(async move {
-                let bytes = std::fs::read(&path)
-                    .map_err(|error| format!("Could not read the clipboard image: {error}"))?;
-                prepare_clipboard_image(bytes)
-            })
-            .await?;
-        cx.update(|cx| {
-            if !CLIPBOARD_WRITES.is_current(id) || !current() {
-                tracing::debug!("skipping a superseded clipboard image write");
-                return Ok(false);
-            }
-            #[cfg(test)]
-            if let Some(writes) = cx.try_global::<TestImageWrites>() {
-                writes.0.set(writes.0.get() + 1);
-                return Ok(true);
-            }
-            write_clipboard_image(image, cx).map(|()| true)
-        })
-    })
-}
-
 #[cfg(any(not(target_os = "macos"), test))]
 fn confirmation_accepted(result: rfd::MessageDialogResult, accept: &str) -> bool {
     match result {
@@ -797,69 +690,6 @@ fn confirmation_accepted(result: rfd::MessageDialogResult, accept: &str) -> bool
         rfd::MessageDialogResult::Custom(label) => label == accept,
         _ => false,
     }
-}
-
-/// [`alert_dialog`] for a task to await. macOS and Windows show their alert
-/// inside the call with its own modal loop, so Cap keeps drawing, and they
-/// call it exactly where they always have. Linux waits on a child process
-/// (zenity, or Cap's own dialog process) for as long as the dialog is open;
-/// doing that on the main thread stops Cap drawing and answering the desktop,
-/// which then calls it not responding. There the wait moves to its own thread.
-///
-/// Cap stays usable while a Linux alert is open, so the same alert asked for
-/// again (a second click on Check for updates during a download) is not
-/// stacked on top of the one already showing.
-pub async fn alert_dialog_async(title: &str, message: &str) {
-    #[cfg(target_os = "linux")]
-    {
-        static OPEN: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
-        struct Shown((String, String));
-        impl Drop for Shown {
-            fn drop(&mut self) {
-                if let Ok(mut open) = OPEN.lock() {
-                    open.retain(|shown| shown != &self.0);
-                }
-            }
-        }
-        let key = (title.to_string(), message.to_string());
-        let shown = {
-            let Ok(mut open) = OPEN.lock() else {
-                return;
-            };
-            if open.contains(&key) {
-                return;
-            }
-            open.push(key.clone());
-            Shown(key)
-        };
-        let (title, message) = shown.0.clone();
-        off_main_thread(move || alert_dialog(&title, &message)).await;
-        drop(shown);
-    }
-    #[cfg(not(target_os = "linux"))]
-    alert_dialog(title, message);
-}
-
-/// [`confirm_dialog`] for a task to await; see [`alert_dialog_async`].
-pub async fn confirm_dialog_async(
-    title: &str,
-    message: &str,
-    accept: &str,
-    cancel: &str,
-    warning: bool,
-) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        let (title, message, accept, cancel) = (
-            title.to_string(),
-            message.to_string(),
-            accept.to_string(),
-            cancel.to_string(),
-        );
-        off_main_thread(move || confirm_dialog(&title, &message, &accept, &cancel, warning)).await
-    }
-    #[cfg(not(target_os = "linux"))]
-    confirm_dialog(title, message, accept, cancel, warning)
 }
 
 /// Runs a blocking dialog on its own thread and awaits its answer. If the
@@ -893,50 +723,12 @@ where
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct PanelBehavior {
-    pub level: isize,
-    /// `CanJoinAllSpaces | FullScreenAuxiliary`, so the window follows Spaces
-    /// and can sit over another app's fullscreen session.
-    pub join_all_spaces: bool,
-    /// Borderless NSWindows get a system shadow; the recording controls bar is
-    /// drawn shadowless (`.shadow(false)` in the Tauri builder).
-    pub shadow: bool,
-}
-
 #[cfg(target_os = "macos")]
 mod macos_lid;
 #[cfg(target_os = "macos")]
 pub use mac::*;
 #[cfg(target_os = "macos")]
 pub(crate) use macos_lid::macos_lid_closed;
-
-/// The app in front when it is not Cap, so focus can go back to it later.
-/// macOS only; elsewhere there is nothing to hand back.
-pub fn frontmost_other_app() -> Option<i32> {
-    #[cfg(target_os = "macos")]
-    {
-        mac::frontmost_other_app_pid()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        None
-    }
-}
-
-/// Bring the app `pid` to the front again, if Cap is still in front (the user
-/// has not moved on to another app meanwhile).
-pub fn return_focus_to(pid: i32) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        mac::frontmost_app_pid() == Some(std::process::id() as i32) && mac::activate_app_pid(pid)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = pid;
-        false
-    }
-}
 
 /// GPUI keeps its own Reduce Motion flag and never reads the OS setting, so
 /// every animation ignored it until this fed it in.
@@ -1091,7 +883,7 @@ mod mac {
     use objc2_foundation::{NSObjectNSKeyValueCoding, NSString};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    use super::{ForcedAppearance, MaterialKind, PanelBehavior};
+    use super::{ForcedAppearance, MaterialKind};
 
     static NATIVE_QUIT_REQUESTS: std::sync::OnceLock<super::NativeQuitRequests> =
         std::sync::OnceLock::new();
@@ -1936,37 +1728,12 @@ mod mac {
         unsafe { CGWindowLevelForKey(10) as isize }
     }
 
-    /// `TELEPROMPTER_PANEL_LEVEL` in `windows.rs`, spelled there as
-    /// `MAIN_PANEL_LEVEL + 1` -- i.e. 101, one step above the main window, so
-    /// the script stays over the app being read from. Applied by
-    /// `set_teleprompter_window_level(true)`, which the route calls once on
-    /// mount; the `false` branch (back to `NSNormalWindowLevel`) has no caller
-    /// and is not reproduced.
-    ///
-    /// A literal rather than a `CGWindowLevelForKey` lookup because that is
-    /// what the constant is over there: `pub const TELEPROMPTER_PANEL_LEVEL:
-    /// NSWindowLevel = MAIN_PANEL_LEVEL + 1`.
-    pub fn teleprompter_level() -> isize {
-        super::MAIN_WINDOW_LEVEL + 1
-    }
-
     /// The target picker runs at the screen saver level
     /// (`kCGScreenSaverWindowLevelKey`, 1000). It has to clear the menu bar
     /// (#1852) and also apps whose full-screen view is an ordinary window just
     /// below that, like Adobe Premiere Pro at level 999 (#5008).
     pub fn target_overlay_level() -> isize {
         unsafe { CGWindowLevelForKey(13) as isize }
-    }
-
-    /// The screenshot pickers' level. Shielding, above every window (menus
-    /// and other apps' floating panels included), as the reference; until
-    /// Screen Recording is granted they keep the recording pickers' level so
-    /// the system's prompt can show over them. Anything that must sit over a
-    /// screenshot picker goes above this.
-    pub fn screenshot_picker_level() -> isize {
-        let shielding = unsafe { CGShieldingWindowLevel() } as isize;
-        let granted = unsafe { CGPreflightScreenCaptureAccess() };
-        crate::platform::picker_level_for(true, granted, shielding, target_overlay_level())
     }
 
     /// Where an Area overlay kept on screen as the recording outline goes once
@@ -2432,29 +2199,6 @@ mod mac {
         // The view pointer is valid for the lifetime of the gpui window, and we
         // are inside a live `&Window`.
         unsafe { (*view).window() }
-    }
-
-    pub fn apply_panel_behavior(window: &Window, behavior: PanelBehavior) {
-        // Every Cap window comes through here right after opening, which makes
-        // it the one reliable place to repair the display link (see
-        // `install_occlusion_shim`).
-        kick_display_link(window);
-        let Some(ns_window) = ns_window(window) else {
-            tracing::error!("no NSWindow behind gpui window; panel behavior not applied");
-            return;
-        };
-        // Before the level: `setFloatingPanel:` resets it to
-        // `NSFloatingWindowLevel`.
-        if behavior.join_all_spaces {
-            apply_fullscreen_overlay_behavior(&ns_window);
-        }
-        ns_window.setLevel(behavior.level);
-        tracing::debug!(
-            requested = behavior.level,
-            actual = ns_window.level(),
-            "panel level applied"
-        );
-        ns_window.setHasShadow(behavior.shadow);
     }
 
     /// Stay visible on every Space, including another app's fullscreen.
@@ -3967,88 +3711,6 @@ mod mac {
         }
     }
 
-    pub fn install_url_scheme_handler() {
-        install_get_url_handler();
-    }
-
-    fn install_get_url_handler() {
-        type OsType = u32;
-        type OsErr = i16;
-
-        #[repr(C)]
-        struct AeDesc {
-            descriptor_type: OsType,
-            data_handle: *mut std::ffi::c_void,
-        }
-
-        #[link(name = "CoreServices", kind = "framework")]
-        unsafe extern "C" {
-            fn AEInstallEventHandler(
-                the_ae_event_class: OsType,
-                the_ae_event_id: OsType,
-                handler: unsafe extern "C" fn(*const AeDesc, *mut AeDesc, isize) -> OsErr,
-                handler_refcon: isize,
-                is_sys_handler: u8,
-            ) -> OsErr;
-
-            fn AEGetParamPtr(
-                the_apple_event: *const AeDesc,
-                the_ae_keyword: OsType,
-                desired_type: OsType,
-                actual_type: *mut OsType,
-                data_ptr: *mut std::ffi::c_void,
-                maximum_size: isize,
-                actual_size: *mut isize,
-            ) -> OsErr;
-        }
-
-        const INTERNET_EVENT_CLASS: OsType = u32::from_be_bytes(*b"GURL");
-        const GET_URL: OsType = u32::from_be_bytes(*b"GURL");
-        const KEY_DIRECT_OBJECT: OsType = u32::from_be_bytes(*b"----");
-        const TYPE_UTF8_TEXT: OsType = u32::from_be_bytes(*b"utf8");
-
-        unsafe extern "C" fn handle_get_url(
-            event: *const AeDesc,
-            _reply: *mut AeDesc,
-            _refcon: isize,
-        ) -> OsErr {
-            let mut actual_type = 0u32;
-            let mut actual_size = 0isize;
-            // Heap, and 64 KiB rather than the old 4 KiB stack array: an
-            // `action` deep link carries a URL-encoded JSON payload (window
-            // titles, screen names -- see `crate::deeplink`), and the Tauri
-            // deep-link plugin it mirrors imposes no length cap. Anything
-            // longer still is truncated to a URL that fails to parse and is
-            // dropped, never mis-executed.
-            let mut buffer = vec![0u8; 64 * 1024];
-            let status = unsafe {
-                AEGetParamPtr(
-                    event,
-                    KEY_DIRECT_OBJECT,
-                    TYPE_UTF8_TEXT,
-                    &mut actual_type,
-                    buffer.as_mut_ptr().cast(),
-                    buffer.len() as isize,
-                    &mut actual_size,
-                )
-            };
-            if status == 0 && actual_size > 0 {
-                let len = (actual_size as usize).min(buffer.len());
-                if let Ok(url) = std::str::from_utf8(&buffer[..len]) {
-                    // Auth callbacks and `action` URLs both come through this
-                    // one AppleEvent; `deeplink` forwards to the sign-in flow
-                    // and parses actions itself.
-                    crate::deeplink::submit_deep_link(url.trim_end_matches('\0'));
-                }
-            }
-            0
-        }
-
-        unsafe {
-            let _ = AEInstallEventHandler(INTERNET_EVENT_CLASS, GET_URL, handle_get_url, 0, 0);
-        }
-    }
-
     /// `current_desktop_background_source_path` (`src-tauri/recording.rs:271-305`):
     /// the file behind the main screen's desktop picture.
     pub fn desktop_picture_path() -> Option<std::path::PathBuf> {
@@ -4241,7 +3903,7 @@ mod x11_key_grab;
 mod stub {
     use gpui::Window;
 
-    use super::{ForcedAppearance, MaterialKind, PanelBehavior};
+    use super::{ForcedAppearance, MaterialKind};
 
     pub fn apply_window_theme(_window: &Window, _appearance: ForcedAppearance) {}
     pub fn window_is_dark(_window: &Window) -> Option<bool> {
@@ -4308,10 +3970,6 @@ mod stub {
     pub fn kick_display_link(_window: &Window) {}
     pub fn take_key_only_on_click(_window: &Window) {}
     pub fn take_key_only_when_active(_window: &Window) {}
-    pub fn apply_panel_behavior(window: &Window, behavior: PanelBehavior) {
-        let _ = (behavior.level, behavior.join_all_spaces, behavior.shadow);
-        apply_always_on_top(window);
-    }
 
     fn apply_always_on_top(window: &Window) {
         #[cfg(windows)]
@@ -4852,8 +4510,6 @@ mod stub {
         false
     }
 
-    pub fn install_url_scheme_handler() {}
-
     pub fn copy_file_to_clipboard(path: &std::path::Path, cx: &gpui::App) -> Result<(), String> {
         let path = super::clipboard_file_path(path)?;
         let item: gpui::ClipboardItem =
@@ -4911,16 +4567,6 @@ mod stub {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub use stub::*;
 
-/// The level a picker overlay takes: shielding for a screenshot picker once
-/// Screen Recording is granted, the recording pickers' level otherwise.
-pub fn picker_level_for(screenshot: bool, screen_granted: bool, shielding: isize, picker: isize) -> isize {
-    if screenshot && screen_granted {
-        shielding
-    } else {
-        picker
-    }
-}
-
 #[cfg(target_os = "linux")]
 const X11_NO_OWNER: u32 = x11rb::NONE;
 
@@ -4939,18 +4585,6 @@ mod tests {
         assert!(!super::x11_compositor_owner_is_active(0));
         assert!(super::x11_compositor_owner_is_active(1));
         assert!(super::x11_compositor_owner_is_active(0x0040_0001));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn screenshot_pickers_shield_the_screen_once_screen_recording_is_granted() {
-        let (shielding, picker) = (2_147_483_628, 26);
-        assert_eq!(super::picker_level_for(true, true, shielding, picker), shielding);
-        // Until it is granted the system's prompt must be able to show.
-        assert_eq!(super::picker_level_for(true, false, shielding, picker), picker);
-        // Recording pickers keep their level.
-        assert_eq!(super::picker_level_for(false, true, shielding, picker), picker);
-        assert_eq!(super::picker_level_for(false, false, shielding, picker), picker);
     }
 
     #[cfg(target_os = "macos")]
@@ -5047,52 +4681,6 @@ mod tests {
         let (requests, receiver) = super::NativeQuitRequests::new();
         drop(receiver);
         assert!(!requests.request());
-    }
-
-    #[test]
-    fn newest_clipboard_request_wins() {
-        let writes = super::ClipboardWrites::new();
-        let a = writes.request();
-        let b = writes.request();
-        assert!(!writes.is_current(a));
-        assert!(writes.is_current(b));
-    }
-
-    #[test]
-    fn completed_clipboard_write_does_not_invalidate_a_later_request() {
-        let writes = super::ClipboardWrites::new();
-        let a = writes.request();
-        assert!(writes.is_current(a));
-        let b = writes.request();
-        assert!(writes.is_current(b));
-        assert!(!writes.is_current(a));
-    }
-
-    #[test]
-    fn concurrent_clipboard_requests_get_distinct_ids_and_only_the_newest_is_current() {
-        let writes = std::sync::Arc::new(super::ClipboardWrites::new());
-        let threads: Vec<_> = (0..8)
-            .map(|_| {
-                let writes = writes.clone();
-                std::thread::spawn(move || writes.request())
-            })
-            .collect();
-        let mut ids: Vec<u64> = threads
-            .into_iter()
-            .map(|thread| thread.join().unwrap())
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids, (1..=8).collect::<Vec<_>>());
-        let current: Vec<_> = ids.iter().filter(|id| writes.is_current(**id)).collect();
-        assert_eq!(current, [&8]);
-    }
-
-    #[test]
-    fn clipboard_request_ids_increase_from_one() {
-        let writes = super::ClipboardWrites::new();
-        let ids: Vec<_> = (0..4).map(|_| writes.request()).collect();
-        assert_eq!(ids, [1, 2, 3, 4]);
     }
 
     #[test]

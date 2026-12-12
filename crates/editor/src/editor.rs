@@ -476,6 +476,11 @@ impl Renderer {
             // seeks and paused redraws wait for their own, since nothing
             // redraws a still frame when a later mask lands.
             layers.set_realtime_camera_effects(current.realtime);
+            layers.set_video_overlay_mode(if current.realtime {
+                cap_rendering::VideoOverlayMode::Realtime
+            } else {
+                cap_rendering::VideoOverlayMode::Still
+            });
             let render_start = Instant::now();
             let input_frame_number = current.input.uniforms().frame_number;
             let mut frame_layout = current.input.uniforms().frame_layout();

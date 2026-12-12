@@ -33,52 +33,9 @@ pub fn decode_jpeg_thumbnail(
     Some((decoded, u32::from(info.width), u32::from(info.height)))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThumbnailResize {
-    Box,
-    Triangle,
-    Identity,
-}
-
-pub fn thumbnail_resize(
-    decoded_width: u32,
-    decoded_height: u32,
-    target_width: u32,
-    target_height: u32,
-) -> ThumbnailResize {
-    let decoded_width = decoded_width.max(1);
-    let decoded_height = decoded_height.max(1);
-    let target_width = target_width.max(1);
-    let target_height = target_height.max(1);
-    if decoded_width <= target_width && decoded_height <= target_height {
-        return ThumbnailResize::Identity;
-    }
-    let scale = (target_width as f32 / decoded_width as f32)
-        .min(target_height as f32 / decoded_height as f32);
-    if scale <= 0.5 {
-        ThumbnailResize::Box
-    } else {
-        ThumbnailResize::Triangle
-    }
-}
-
-pub fn cover_target(width: u32, height: u32, card_width: u32, card_height: u32) -> (f32, u32, u32) {
-    let width = width.max(1);
-    let height = height.max(1);
-    let scale = (card_width as f32 / width as f32)
-        .max(card_height as f32 / height as f32)
-        .min(1.0);
-    let target_width = ((width as f32 * scale).round() as u32).max(1);
-    let target_height = ((height as f32 * scale).round() as u32).max(1);
-    (scale, target_width, target_height)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const CARD_WIDTH: u32 = 392;
-    const CARD_HEIGHT: u32 = 224;
 
     fn encode_rgb(width: u32, height: u32, pixel: [u8; 3]) -> Vec<u8> {
         let image = image::RgbImage::from_pixel(width, height, image::Rgb(pixel));
@@ -100,58 +57,6 @@ mod tests {
         assert!(pixel[0].abs_diff(40) <= 3);
         assert!(pixel[1].abs_diff(120) <= 3);
         assert!(pixel[2].abs_diff(200) <= 3);
-    }
-
-    #[test]
-    fn library_cover_targets_match_the_card() {
-        assert_eq!(
-            cover_dims(800, 600),
-            (392, 294),
-            "800x600 covering the card"
-        );
-        assert_eq!(cover_dims(600, 600), (392, 392));
-        assert_eq!(cover_dims(1920, 1080), (398, 224));
-        assert_eq!(cover_dims(1512, 982), (392, 255));
-    }
-
-    #[test]
-    fn resize_uses_the_decoded_buffer_not_the_original_scale() {
-        let (_, target_width, target_height) = cover_target(1920, 1080, CARD_WIDTH, CARD_HEIGHT);
-        assert_eq!((target_width, target_height), (398, 224));
-        assert_eq!(
-            thumbnail_resize(1920, 1080, target_width, target_height),
-            ThumbnailResize::Box
-        );
-        assert_eq!(
-            thumbnail_resize(480, 270, target_width, target_height),
-            ThumbnailResize::Triangle
-        );
-        assert_eq!(
-            thumbnail_resize(target_width, target_height, target_width, target_height),
-            ThumbnailResize::Identity
-        );
-    }
-
-    #[test]
-    fn library_cover_idct_scales_1080p_to_a_quarter() {
-        let encoded = encode_rgb(1920, 1080, [40, 120, 200]);
-        let (decoded, width, height) = decode_jpeg_thumbnail(&encoded, |w, h| {
-            let (_, target_width, target_height) = cover_target(w, h, CARD_WIDTH, CARD_HEIGHT);
-            (target_width, target_height)
-        })
-        .unwrap();
-        assert_eq!((width, height), (1920, 1080));
-        assert_eq!((decoded.width(), decoded.height()), (480, 270));
-        let (_, target_width, target_height) = cover_target(width, height, CARD_WIDTH, CARD_HEIGHT);
-        assert_eq!(
-            thumbnail_resize(
-                decoded.width(),
-                decoded.height(),
-                target_width,
-                target_height
-            ),
-            ThumbnailResize::Triangle
-        );
     }
 
     #[test]
@@ -201,10 +106,5 @@ mod tests {
         bytes.push(0x00);
         bytes.extend_from_slice(&[0xFF, 0xD9]);
         bytes
-    }
-
-    fn cover_dims(width: u32, height: u32) -> (u32, u32) {
-        let (_, target_width, target_height) = cover_target(width, height, CARD_WIDTH, CARD_HEIGHT);
-        (target_width, target_height)
     }
 }

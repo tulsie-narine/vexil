@@ -1480,8 +1480,6 @@ pub(crate) struct Busy {
     pub open_in_editor: bool,
     pub deleting: bool,
     pub recording: bool,
-    pub exporting_or_uploading: bool,
-    pub automation: bool,
 }
 
 impl Busy {
@@ -1492,10 +1490,6 @@ impl Busy {
             Some("being deleted")
         } else if self.recording {
             Some("recording or finalizing")
-        } else if self.exporting_or_uploading {
-            Some("export or upload in progress")
-        } else if self.automation {
-            Some("automation running")
         } else {
             None
         }

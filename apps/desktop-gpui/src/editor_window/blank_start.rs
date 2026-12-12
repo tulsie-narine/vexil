@@ -1,9 +1,8 @@
 //! A new blank project opens as an empty state in the player's place: it
 //! says the project is empty, shows clips landing on a small timeline, and
-//! offers the three ways to fill it: drop files anywhere on the window,
-//! import, or record a clip into this project. It is editor chrome only,
-//! never rendered into frames, and once anything is added it fades out for
-//! good.
+//! offers the two ways to fill it: drop files anywhere on the window, or
+//! import. It is editor chrome only, never rendered into frames, and once
+//! anything is added it fades out for good.
 
 use std::path::PathBuf;
 
@@ -83,6 +82,7 @@ pub(crate) fn blank_canvas_untouched(
             && timeline.audio_segments.is_empty()
             && timeline.style_segments.is_empty()
             && timeline.image_segments.is_empty()
+            && timeline.video_segments.is_empty()
             && timeline.shape_segments.is_empty()
             && timeline.camera3d_segments.is_empty()
     })
@@ -251,8 +251,7 @@ impl EditorWindow {
                     .flex_row()
                     .justify_center()
                     .gap(px(8.))
-                    .child(self.render_blank_start_import(window, cx))
-                    .child(self.render_blank_start_record(window, cx)),
+                    .child(self.render_blank_start_import(window, cx)),
             )
             .children(self.sidebar.image_import_error.clone().map(|error| {
                 div()
@@ -522,43 +521,6 @@ impl EditorWindow {
             .ok();
         })
         .into_any_element()
-    }
-
-    fn render_blank_start_record(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let editor = self.theme.editor;
-        let (fade, level) = ui::hover_fade(window, cx, "blank-start-record-fade");
-        let rest = Hsla::from(editor.ctl);
-        let hover = Hsla::from(editor.ctl_hover);
-        blank_start_button("blank-start-record")
-            .tab_index(0)
-            .bg(ui::hover_blend(rest, hover, level))
-            .active(move |style| style.bg(Hsla::from(editor.ctl_active)))
-            .border_1()
-            .border_color(Hsla::from(editor.line))
-            .text_color(Hsla::from(editor.text_1))
-            .on_hover(move |hovered, _, cx| {
-                fade.update(cx, |fade, cx| {
-                    fade.set_hovered(*hovered);
-                    cx.notify();
-                });
-            })
-            .when(self.clip_import_running(), |button| {
-                button.cursor_default().opacity(0.6)
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.record_new_clip(cx)))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(9.))
-                    .rounded_full()
-                    .bg(Hsla::from(editor.playhead)),
-            )
-            .child(tr::editor::clips::record())
-            .into_any_element()
     }
 
     fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {

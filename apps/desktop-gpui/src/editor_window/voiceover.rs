@@ -104,7 +104,6 @@ fn voiceover_needs_transport(start: f64, duration: f64) -> bool {
 
 fn microphone_busy(cx: &gpui::App) -> bool {
     crate::session::RecordingSession::recording_in_flight(cx)
-        || crate::meetings::Meetings::holds_microphone(cx)
 }
 
 impl EditorWindow {

@@ -7,7 +7,7 @@ use std::{
 };
 
 use bytemuck::{Pod, Zeroable};
-use cap_project::ImageSegment;
+use cap_project::{ImageSegment, XY};
 use image::{ImageDecoder, RgbaImage};
 use wgpu::util::DeviceExt;
 
@@ -88,9 +88,9 @@ struct ActiveTexture {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
-struct ImageUniforms {
-    center_size: [f32; 4],
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub(crate) struct ImageUniforms {
+    pub(crate) center_size: [f32; 4],
     rotation_opacity_radius: [f32; 4],
     flips: [f32; 4],
 }
@@ -101,74 +101,93 @@ struct CachedDraw {
     group: wgpu::BindGroup,
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn overlay_uniforms(
+    center: XY<f64>,
+    size: XY<f64>,
+    rotation: f32,
+    opacity: f32,
+    rounding: f32,
+    flip_x: bool,
+    flip_y: bool,
+    output_size: (u32, u32),
+) -> Option<ImageUniforms> {
+    if output_size.0 == 0
+        || output_size.1 == 0
+        || !opacity.is_finite()
+        || opacity <= 0.0
+        || !rotation.is_finite()
+        || !rounding.is_finite()
+    {
+        return None;
+    }
+    let center_size = [
+        (center.x * f64::from(output_size.0)) as f32,
+        (center.y * f64::from(output_size.1)) as f32,
+        (size.x * f64::from(output_size.0)) as f32,
+        (size.y * f64::from(output_size.1)) as f32,
+    ];
+    if center_size
+        .iter()
+        .any(|value| !value.is_finite() || value.abs() > 1.0e7)
+        || center_size[2] <= 0.0
+        || center_size[3] <= 0.0
+    {
+        return None;
+    }
+    let (sin, cos) = (rotation % 360.0).to_radians().sin_cos();
+    let half_width = (cos.abs() * center_size[2] + sin.abs() * center_size[3]) * 0.5;
+    let half_height = (sin.abs() * center_size[2] + cos.abs() * center_size[3]) * 0.5;
+    if center_size[0] + half_width < 0.0
+        || center_size[1] + half_height < 0.0
+        || center_size[0] - half_width > output_size.0 as f32
+        || center_size[1] - half_height > output_size.1 as f32
+    {
+        return None;
+    }
+    Some(ImageUniforms {
+        center_size,
+        rotation_opacity_radius: [
+            cos,
+            sin,
+            opacity.clamp(0.0, 1.0),
+            rounding.clamp(0.0, 100.0) * 0.005 * center_size[2].min(center_size[3]),
+        ],
+        flips: [
+            u8::from(flip_x) as f32,
+            u8::from(flip_y) as f32,
+            0.0,
+            0.0,
+        ],
+    })
+}
+
 fn visible_images(
     segments: &[ImageSegment],
     frame_number: u32,
     frame_rate: u32,
     output_size: (u32, u32),
 ) -> Vec<(&ImageSegment, ImageUniforms)> {
-    if frame_rate == 0 || output_size.0 == 0 || output_size.1 == 0 {
+    if frame_rate == 0 {
         return Vec::new();
     }
     let time = f64::from(frame_number) / f64::from(frame_rate);
     let mut images: Vec<_> = segments
         .iter()
         .enumerate()
+        .filter(|(_, segment)| segment.is_active_at(time) && !segment.path.is_empty())
         .filter_map(|(index, segment)| {
-            if !segment.is_active_at(time)
-                || segment.path.is_empty()
-                || !segment.opacity.is_finite()
-                || segment.opacity <= 0.0
-                || !segment.rotation.is_finite()
-                || !segment.rounding.is_finite()
-            {
-                return None;
-            }
-            let center_size = [
-                (segment.center.x * f64::from(output_size.0)) as f32,
-                (segment.center.y * f64::from(output_size.1)) as f32,
-                (segment.size.x * f64::from(output_size.0)) as f32,
-                (segment.size.y * f64::from(output_size.1)) as f32,
-            ];
-            if center_size
-                .iter()
-                .any(|value| !value.is_finite() || value.abs() > 1.0e7)
-                || center_size[2] <= 0.0
-                || center_size[3] <= 0.0
-            {
-                return None;
-            }
-            let (sin, cos) = (segment.rotation % 360.0).to_radians().sin_cos();
-            let half_width = (cos.abs() * center_size[2] + sin.abs() * center_size[3]) * 0.5;
-            let half_height = (sin.abs() * center_size[2] + cos.abs() * center_size[3]) * 0.5;
-            if center_size[0] + half_width < 0.0
-                || center_size[1] + half_height < 0.0
-                || center_size[0] - half_width > output_size.0 as f32
-                || center_size[1] - half_height > output_size.1 as f32
-            {
-                return None;
-            }
-            Some((
-                index,
-                segment,
-                ImageUniforms {
-                    center_size,
-                    rotation_opacity_radius: [
-                        cos,
-                        sin,
-                        segment.opacity.clamp(0.0, 1.0),
-                        segment.rounding.clamp(0.0, 100.0)
-                            * 0.005
-                            * center_size[2].min(center_size[3]),
-                    ],
-                    flips: [
-                        u8::from(segment.flip_x) as f32,
-                        u8::from(segment.flip_y) as f32,
-                        0.0,
-                        0.0,
-                    ],
-                },
-            ))
+            let uniforms = overlay_uniforms(
+                segment.center,
+                segment.size,
+                segment.rotation,
+                segment.opacity,
+                segment.rounding,
+                segment.flip_x,
+                segment.flip_y,
+                output_size,
+            )?;
+            Some((index, segment, uniforms))
         })
         .collect();
     images.sort_unstable_by_key(|(index, segment, _)| (segment.track, *index));
@@ -303,19 +322,13 @@ fn upload_texture(
     texture
 }
 
-pub struct ImageLayer {
+pub(crate) struct OverlayQuadPipeline {
     pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
-    draws: Vec<wgpu::BindGroup>,
-    draw_tracks: Vec<u32>,
-    cached_draws: Vec<CachedDraw>,
-    cache: HashMap<PathBuf, CacheEntry>,
-    active_textures: HashMap<PathBuf, ActiveTexture>,
-    counter: u64,
 }
 
-impl ImageLayer {
-    pub fn new(device: &wgpu::Device) -> Self {
+impl OverlayQuadPipeline {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("../shaders/image.wgsl"));
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Image overlay pipeline"),
@@ -353,6 +366,69 @@ impl ImageLayer {
                 mipmap_filter: wgpu::FilterMode::Linear,
                 ..Default::default()
             }),
+        }
+    }
+
+    pub(crate) fn bind_group(
+        &self,
+        device: &wgpu::Device,
+        texture: &wgpu::Texture,
+        uniforms: ImageUniforms,
+    ) -> wgpu::BindGroup {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Image overlay uniforms"),
+            contents: bytemuck::bytes_of(&uniforms),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Image overlay bind group"),
+            layout: &self.pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        })
+    }
+
+    pub(crate) fn draw<'a>(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        groups: impl IntoIterator<Item = &'a wgpu::BindGroup>,
+    ) {
+        pass.set_pipeline(&self.pipeline);
+        for group in groups {
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+}
+
+pub struct ImageLayer {
+    quad: OverlayQuadPipeline,
+    draws: Vec<wgpu::BindGroup>,
+    draw_tracks: Vec<u32>,
+    cached_draws: Vec<CachedDraw>,
+    cache: HashMap<PathBuf, CacheEntry>,
+    active_textures: HashMap<PathBuf, ActiveTexture>,
+    counter: u64,
+}
+
+impl ImageLayer {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self {
+            quad: OverlayQuadPipeline::new(device),
             draws: Vec::new(),
             draw_tracks: Vec::new(),
             cached_draws: Vec::new(),
@@ -496,31 +572,7 @@ impl ImageLayer {
             self.draw_tracks.push(track);
             return;
         }
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Image overlay uniforms"),
-            contents: bytemuck::bytes_of(&uniforms),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Image overlay bind group"),
-            layout: &self.pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        });
+        let group = self.quad.bind_group(device, texture, uniforms);
         let draw = CachedDraw {
             texture: texture.clone(),
             uniforms,
@@ -640,24 +692,21 @@ impl ImageLayer {
         if !self.has_content() {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
-        for group in &self.draws {
-            pass.set_bind_group(0, group, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        self.quad.draw(pass, &self.draws);
     }
 
     pub fn render_track(&self, pass: &mut wgpu::RenderPass<'_>, track: u32) {
         if !self.has_content() {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
-        for (group, draw_track) in self.draws.iter().zip(&self.draw_tracks) {
-            if *draw_track == track {
-                pass.set_bind_group(0, group, &[]);
-                pass.draw(0..3, 0..1);
-            }
-        }
+        self.quad.draw(
+            pass,
+            self.draws
+                .iter()
+                .zip(&self.draw_tracks)
+                .filter(|(_, draw_track)| **draw_track == track)
+                .map(|(group, _)| group),
+        );
     }
 }
 

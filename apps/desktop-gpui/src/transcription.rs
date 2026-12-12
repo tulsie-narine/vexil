@@ -29,7 +29,7 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     sync::{
-        Arc, LazyLock, Mutex, PoisonError, TryLockError,
+        Arc, LazyLock, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
@@ -122,11 +122,8 @@ pub const NANO_MODEL: &str = "cohere-nano";
 pub(crate) const UNCLEAR_SPEECH: &str = "[unclear]";
 const MODEL_NAMES: [&str; 5] = [NANO_MODEL, "best", "best-max", "small", "medium"];
 
-/// The models on disk worth knowing about here: the catalogue's, and on a
-/// computer too slow for those, Cap Notes' Whisper base too.
 fn scanned_models() -> impl Iterator<Item = &'static str> {
-    let slow = crate::meetings::device::slow().then_some(crate::meetings::SLOW_NOTES_MODEL);
-    MODEL_NAMES.into_iter().chain(slow)
+    MODEL_NAMES.into_iter()
 }
 
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
@@ -442,14 +439,6 @@ impl Hub {
             download.model == model && download.state == DownloadState::Downloading
         })
     }
-
-    fn work_in_flight(&self) -> bool {
-        self.download
-            .as_ref()
-            .is_some_and(|download| download.state == DownloadState::Downloading)
-            || !self.generating.is_empty()
-            || self.deleting.is_some()
-    }
 }
 
 static HUB: LazyLock<Mutex<Hub>> = LazyLock::new(|| Mutex::new(Hub::default()));
@@ -490,10 +479,6 @@ pub fn download_active() -> bool {
         .download
         .as_ref()
         .is_some_and(|download| download.state == DownloadState::Downloading)
-}
-
-pub fn work_in_flight() -> bool {
-    hub().work_in_flight()
 }
 
 /// Rescan the catalogue against the disk -- `refreshDownloadedModels`
@@ -1497,24 +1482,6 @@ fn schedule_parakeet_release() {
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 fn schedule_parakeet_release() {}
 
-/// Drops the cached Parakeet now and cancels any idle release still waiting.
-/// Call with the transcription slot held.
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-fn release_parakeet_now() {
-    PARAKEET_LAST_USE.fetch_add(1, Ordering::AcqRel);
-    let released = PARAKEET_CONTEXT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take();
-    if released.is_some() {
-        drop(released);
-        tracing::info!("Released Parakeet TDT model after the meeting");
-    }
-}
-
-#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-fn release_parakeet_now() {}
-
 // ---------------------------------------------------------------------------
 // Audio extraction
 // ---------------------------------------------------------------------------
@@ -2173,9 +2140,7 @@ fn split_parakeet_encoder(dir: &Path) {
     if cfg!(test) && std::env::var_os("CAP_PARAKEET_SPLIT_IN_TESTS").is_none() {
         return;
     }
-    if let Err(error) =
-        crate::parakeet_split::ensure_split(dir, crate::meetings::health::free_bytes)
-    {
+    if let Err(error) = crate::parakeet_split::ensure_split(dir, fetch::free_bytes) {
         tracing::warn!(%error, "Parakeet encoder kept as downloaded");
     }
 }
@@ -2199,28 +2164,6 @@ fn split_after_download(dir: PathBuf) -> bool {
         })
         .inspect_err(|error| tracing::warn!(%error, "could not start the Parakeet encoder split"))
         .is_ok()
-}
-
-/// A Parakeet model installed before splits ran after downloads (for editor
-/// captions, or by an older Cap) still holds its weights in the encoder, so
-/// the first meeting split it inside its load: a minute and a half with no
-/// captions on a slow Windows disk. Meetings starting up split it at low
-/// priority instead, under the same per-folder lock a meeting's load waits
-/// on. A meeting already running leaves it to the next load, as before. True
-/// when a split started.
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-pub fn split_installed_in_background() -> bool {
-    split_installed_dir_in_background(model_path("best"))
-}
-
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-fn split_installed_dir_in_background(dir: PathBuf) -> bool {
-    crate::parakeet_split::needs_split(&dir) && split_after_download(dir)
-}
-
-#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-pub fn split_installed_in_background() -> bool {
-    false
 }
 
 #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
@@ -2640,63 +2583,8 @@ fn transcribe_project_first_pass(
             &TUNING,
             &AtomicBool::new(false),
         );
-        let mut groups = groups;
-        spell_caption_groups(&caption_corrector(), &mut groups);
         Ok(caption_segments_from_groups(groups, language))
     })
-}
-
-/// The words the user added to the dictionary. Cap's own entries are for
-/// Notes transcripts only, so with none added captions are exactly what the
-/// engine heard.
-pub(crate) fn caption_corrector() -> cap_meetings::dictionary::Corrector {
-    caption_corrector_in(&crate::meetings::persist::meetings_dir())
-}
-
-/// `caption_corrector` with the meetings settings read from `dir`.
-fn caption_corrector_in(dir: &Path) -> cap_meetings::dictionary::Corrector {
-    cap_meetings::dictionary::Corrector::new(&crate::meetings::persist::caption_entries(dir))
-}
-
-/// Spell caption words with the dictionary. Words keep their own times
-/// unless a fix changes how many there are; an empty dictionary does
-/// nothing at all.
-pub(crate) fn spell_caption_groups(
-    corrector: &cap_meetings::dictionary::Corrector,
-    groups: &mut [Vec<CaptionWord>],
-) {
-    if corrector.is_empty() {
-        return;
-    }
-    let ms = |w: &CaptionWord| {
-        (
-            (f64::from(w.start.max(0.0)) * 1000.0).round() as u64,
-            (f64::from(w.end.max(0.0)) * 1000.0).round() as u64,
-        )
-    };
-    for group in groups {
-        corrector.apply_timed(
-            group,
-            |w| w.text.as_str(),
-            |w, text, start, end| {
-                let (same_start, same_end) = ms(w);
-                CaptionWord {
-                    text,
-                    start: if start == same_start {
-                        w.start
-                    } else {
-                        start as f32 / 1000.0
-                    },
-                    end: if end == same_end {
-                        w.end
-                    } else {
-                        end as f32 / 1000.0
-                    },
-                }
-            },
-            ms,
-        );
-    }
 }
 
 fn decode_first_pass(
@@ -2749,173 +2637,15 @@ fn decode_first_pass(
     process_with_whisper(samples, context, language, &hints, options)
 }
 
-pub(crate) fn transcribe_samples_blocking(
-    model: &str,
-    language: &str,
-    samples: &[f32],
-    hints: &[String],
-) -> Result<Vec<CaptionWord>, String> {
-    transcribe_meeting_samples(model, language, samples, hints, None)
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct MeetingRetry {
     pub language: &'static str,
     pub system: bool,
 }
 
-pub(crate) fn review_meeting_audio(samples: &[f32], language: &str) -> Option<Vec<CaptionWord>> {
-    let _guard = TRANSCRIPTION_LOCK.try_lock().ok()?;
-    nano::review(samples, language)
-}
-
-pub(crate) fn transcribe_meeting_samples(
-    model: &str,
-    language: &str,
-    samples: &[f32],
-    hints: &[String],
-    retry: Option<MeetingRetry>,
-) -> Result<Vec<CaptionWord>, String> {
-    if samples.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut model = transcription_model(model, language, model_available)?;
-    if !model_available(model) {
-        return Err(format!("The {model} transcription model is not downloaded"));
-    }
-    let model_file = model_path(model);
-    let options = VerbatimOptions {
-        whisper_filler_prompt: false,
-        ..VerbatimOptions::default()
-    }
-    .first_pass();
-
-    let _guard = lock_transcription_worker_slot();
-    let groups = decode_first_pass(
-        &mut model,
-        &model_file,
-        language,
-        samples,
-        &options,
-        Some(hints),
-        retry,
-    )?;
-    Ok(finish_words_tuned(
-        groups,
-        samples,
-        &options,
-        None,
-        &TUNING,
-        &AtomicBool::new(false),
-    )
-    .into_iter()
-    .flatten()
-    .collect())
-}
-
-pub(crate) fn preload_live_model(model: &str, language: &str) {
-    let Ok(resolved) = transcription_model(model, language, model_available) else {
-        return;
-    };
-    if !model_available(resolved) {
-        return;
-    }
-    let _guard = lock_transcription_worker_slot();
-    let started = std::time::Instant::now();
-    let result = if resolved == NANO_MODEL {
-        nano::preload().or_else(|error| {
-            let Some(fallback) = nano_fallback(language, supports_parakeet(), model_available)
-                .filter(|m| is_parakeet_model(m))
-            else {
-                return Err(error);
-            };
-            tracing::warn!(%error, fallback, "Cohere Nano failed to preload");
-            keep_parakeet_loaded();
-            preload_parakeet(&model_path(fallback).to_string_lossy())
-        })
-    } else if is_parakeet_model(resolved) {
-        keep_parakeet_loaded();
-        preload_parakeet(&model_path(resolved).to_string_lossy())
-    } else {
-        return;
-    };
-    match result {
-        Ok(()) => tracing::info!(
-            ms = started.elapsed().as_millis() as u64,
-            "Local transcription model ready for the meeting"
-        ),
-        Err(error) => {
-            tracing::warn!(%error, "could not load transcription model before the meeting")
-        }
-    }
-}
-
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-fn preload_parakeet(model_dir: &str) -> Result<(), String> {
-    cached_parakeet(model_dir).map(|_| ())
-}
-
-#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-fn preload_parakeet(_model_dir: &str) -> Result<(), String> {
-    Ok(())
-}
-
-pub(crate) fn release_live_models() {
-    {
-        let _guard = lock_transcription_worker_slot();
-        release_whisper_context_after_transcription();
-        release_parakeet_now();
-        nano::release();
-    }
-    return_freed_memory();
-}
-
 /// Meeting engines running now: the last one to drain lets the live model go
 /// before its after-Stop speaker pass starts.
 static LIVE_MEETINGS: AtomicUsize = AtomicUsize::new(0);
-
-/// One running meeting engine, counted until it drains or goes away.
-pub(crate) struct LiveMeeting {
-    counted: bool,
-}
-
-impl LiveMeeting {
-    pub(crate) fn start() -> Self {
-        LIVE_MEETINGS.fetch_add(1, Ordering::AcqRel);
-        Self { counted: true }
-    }
-
-    /// This meeting no longer needs the live model; true when it was the
-    /// last one running.
-    pub(crate) fn finish(&mut self) -> bool {
-        std::mem::replace(&mut self.counted, false)
-            && LIVE_MEETINGS.fetch_sub(1, Ordering::AcqRel) == 1
-    }
-}
-
-impl Drop for LiveMeeting {
-    fn drop(&mut self) {
-        if self.counted {
-            LIVE_MEETINGS.fetch_sub(1, Ordering::AcqRel);
-        }
-    }
-}
-
-/// `release_live_models` without waiting: nothing happens while another
-/// transcription holds the slot (the release after the drain still runs).
-pub(crate) fn release_live_models_if_idle() -> bool {
-    let guard = match TRANSCRIPTION_LOCK.try_lock() {
-        Ok(guard) => guard,
-        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(TryLockError::WouldBlock) => return false,
-    };
-    release_whisper_context_after_transcription();
-    release_parakeet_now();
-    nano::release();
-    drop(guard);
-    return_freed_memory();
-    true
-}
 
 /// Hands memory the allocator still holds after a model is dropped back to
 /// the system. On Linux glibc keeps freed memory in its per-thread arenas (a
@@ -3504,6 +3234,7 @@ pub fn apply_caption_result(
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             }],
             transitions: Vec::new(),
             zoom_segments: Vec::new(),
@@ -3516,6 +3247,7 @@ pub fn apply_caption_result(
             camera3d_segments: Vec::new(),
             style_segments: Vec::new(),
             image_segments: Vec::new(),
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
         });
     }
@@ -3589,250 +3321,6 @@ mod verify_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn heard_word(text: &str, start: f32, end: f32) -> CaptionWord {
-        CaptionWord {
-            text: text.into(),
-            start,
-            end,
-        }
-    }
-
-    /// Measurement, not a check: `Y_EVAL_LIST` names 16 kHz mono wavs; each is
-    /// transcribed in 30 s pieces with the meeting path's Parakeet call, then
-    /// spelled with Cap's built-in entry and with `Y_EVAL_DICT` (one entry
-    /// per line, `spelling|form|form`). Every change and the corrector's time
-    /// per line go to `Y_EVAL_OUT` as JSON lines.
-    #[test]
-    #[ignore]
-    fn dictionary_changes_on_eval_audio() {
-        use cap_meetings::dictionary::{Corrector, Entry, builtins};
-        use std::io::Write;
-        let list = std::env::var("Y_EVAL_LIST").expect("Y_EVAL_LIST");
-        let out = std::env::var("Y_EVAL_OUT").expect("Y_EVAL_OUT");
-        let entries: Vec<Entry> = std::fs::read_to_string(std::env::var("Y_EVAL_DICT").unwrap())
-            .unwrap()
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| {
-                let mut parts = l.split('|');
-                let spelling = parts.next().unwrap().trim();
-                let forms: Vec<&str> = parts.map(str::trim).collect();
-                Entry::new(spelling).with_sounds_like(&forms)
-            })
-            .collect();
-        let dictionaries = [
-            ("empty", Corrector::new(&[])),
-            ("builtin", Corrector::new(&builtins())),
-            ("realistic", Corrector::new(&entries)),
-        ];
-        let mut out = std::fs::File::create(out).unwrap();
-        for path in std::fs::read_to_string(list)
-            .unwrap()
-            .lines()
-            .filter(|l| !l.is_empty())
-        {
-            let samples = read_wav_16k_mono(Path::new(path)).unwrap();
-            let mut words_total = 0usize;
-            let mut lines = 0usize;
-            let mut spent = [std::time::Duration::ZERO; 3];
-            for piece in samples.chunks(16_000 * 30) {
-                let words = transcribe_samples_blocking("best", "en", piece, &[]).unwrap();
-                let words: Vec<String> = words
-                    .iter()
-                    .map(|w| w.text.trim().to_string())
-                    .filter(|t| !t.is_empty())
-                    .collect();
-                words_total += words.len();
-                lines += 1;
-                for (k, (name, corrector)) in dictionaries.iter().enumerate() {
-                    let mut fixed = words.clone();
-                    let started = std::time::Instant::now();
-                    corrector.apply_strings(&mut fixed);
-                    spent[k] += started.elapsed();
-                    if fixed != words {
-                        for fix in corrector.fixes(&words) {
-                            let before = words[fix.start..fix.start + fix.len].join(" ");
-                            let context = words[fix.start.saturating_sub(4)
-                                ..(fix.start + fix.len + 4).min(words.len())]
-                                .join(" ");
-                            writeln!(
-                                out,
-                                "{}",
-                                serde_json::json!({"file": path, "dict": name, "before": before, "after": fix.words.join(" "), "context": context})
-                            )
-                            .unwrap();
-                        }
-                    }
-                }
-            }
-            writeln!(
-                out,
-                "{}",
-                serde_json::json!({
-                    "file": path, "words": words_total, "pieces": lines,
-                    "us_per_piece": spent.iter().map(|d| d.as_micros() as f64 / lines.max(1) as f64).collect::<Vec<_>>(),
-                })
-            )
-            .unwrap();
-        }
-    }
-
-    #[test]
-    fn caption_words_follow_the_dictionary_and_keep_their_times() {
-        let corrector =
-            cap_meetings::dictionary::Corrector::new(&cap_meetings::dictionary::builtins());
-        let heard = vec![
-            heard_word("Kap", 0.123, 0.456),
-            heard_word("records", 0.5, 0.9),
-            heard_word("my", 1.0, 1.1),
-            heard_word("cap.", 1.2, 1.4),
-        ];
-        let flat = |words: &[CaptionWord]| -> Vec<(String, u32, u32)> {
-            words
-                .iter()
-                .map(|w| (w.text.clone(), w.start.to_bits(), w.end.to_bits()))
-                .collect()
-        };
-        let mut groups = vec![heard.clone()];
-        spell_caption_groups(&corrector, &mut groups);
-        let mut expected = flat(&heard);
-        expected[0].0 = "Cap".into();
-        assert_eq!(flat(&groups[0]), expected);
-
-        let mut untouched = vec![heard.clone()];
-        spell_caption_groups(
-            &cap_meetings::dictionary::Corrector::new(&[]),
-            &mut untouched,
-        );
-        assert_eq!(flat(&untouched[0]), flat(&heard));
-    }
-
-    #[test]
-    fn studio_captions_use_only_words_the_user_added() {
-        use cap_meetings::dictionary::{Corrector, Entry};
-        use cap_meetings::settings::MeetingSettings;
-
-        let heard = vec![
-            heard_word("Kapp", 0.1, 0.4),
-            heard_word("and", 0.5, 0.6),
-            heard_word("Capp", 0.7, 1.0),
-            heard_word("tried", 1.1, 1.3),
-            heard_word("Kap", 1.4, 1.6),
-            heard_word("on", 1.7, 1.8),
-            heard_word("Cubernetes.", 1.9, 2.4),
-        ];
-        let spelled = |corrector: &Corrector| -> Vec<String> {
-            let mut groups = vec![heard.clone()];
-            spell_caption_groups(corrector, &mut groups);
-            groups[0].iter().map(|w| w.text.clone()).collect()
-        };
-        let as_heard: Vec<String> = heard.iter().map(|w| w.text.clone()).collect();
-
-        // Notes transcripts keep Cap's own entry.
-        let notes = spelled(&Corrector::new(
-            MeetingSettings::default().transcription.entries(),
-        ));
-        assert_eq!(&notes[..5], ["Cap", "and", "Cap", "tried", "Cap"]);
-
-        // Studio captions: no meetings settings at all, then a saved
-        // dictionary holding only Cap's own entries, change nothing.
-        let dir = tempfile::tempdir().unwrap();
-        let _store = CaptionStore::at(dir.path().join("store"));
-        assert_eq!(spelled(&caption_corrector_in(dir.path())), as_heard);
-        let settings_file = dir.path().join(crate::meetings::persist::SETTINGS_FILE);
-        std::fs::write(
-            &settings_file,
-            serde_json::to_string(&MeetingSettings::default()).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(spelled(&caption_corrector_in(dir.path())), as_heard);
-
-        // A word the user added still spells captions; Cap's forms stay out.
-        let mut settings = MeetingSettings::default();
-        let mut entries = settings.transcription.entries().to_vec();
-        entries.push(Entry::new("Kubernetes"));
-        settings.transcription.dictionary = Some(entries);
-        std::fs::write(&settings_file, serde_json::to_string(&settings).unwrap()).unwrap();
-        assert_eq!(
-            spelled(&caption_corrector_in(dir.path())),
-            ["Kapp", "and", "Capp", "tried", "Kap", "on", "Kubernetes."]
-        );
-    }
-
-    /// Points this thread's settings store at `path` until dropped, so a
-    /// test never reads caption words another test saved.
-    struct CaptionStore;
-
-    impl CaptionStore {
-        fn at(path: PathBuf) -> Self {
-            store::set_test_tauri_store_path(Some(path));
-            Self
-        }
-    }
-
-    impl Drop for CaptionStore {
-        fn drop(&mut self) {
-            store::set_test_tauri_store_path(None);
-        }
-    }
-
-    #[test]
-    fn caption_words_saved_before_the_dictionary_spell_captions() {
-        let heard = vec![
-            heard_word("Welcome", 0.1, 0.4),
-            heard_word("to", 0.5, 0.6),
-            heard_word("Peacewise", 0.7, 1.2),
-            heard_word("and", 1.3, 1.4),
-            heard_word("Cubernetes.", 1.5, 2.0),
-        ];
-        let spelled = |dir: &Path| -> Vec<String> {
-            let mut groups = vec![heard.clone()];
-            spell_caption_groups(&caption_corrector_in(dir), &mut groups);
-            groups[0].iter().map(|w| w.text.clone()).collect()
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let _store = CaptionStore::at(dir.path().join("store"));
-
-        // Cap's example list was never anyone's choice.
-        std::fs::write(
-            dir.path().join("store"),
-            r#"{ "general_settings": { "transcriptionHints": ["Cap", "TypeScript", "My Brand Name", "mywebsite.com"] } }"#,
-        )
-        .unwrap();
-        assert_eq!(
-            spelled(dir.path()),
-            ["Welcome", "to", "Peacewise", "and", "Cubernetes."]
-        );
-
-        let dir = tempfile::tempdir().unwrap();
-        store::set_test_tauri_store_path(Some(dir.path().join("store")));
-        std::fs::write(
-            dir.path().join("store"),
-            r#"{ "general_settings": { "transcriptionHints": ["PeaceWise", "Kubernetes"] } }"#,
-        )
-        .unwrap();
-        assert_eq!(
-            spelled(dir.path()),
-            ["Welcome", "to", "PeaceWise", "and", "Kubernetes."]
-        );
-
-        // Once the dictionary is saved it is the only list, as the
-        // Dictionary page shows it.
-        let mut settings = cap_meetings::settings::MeetingSettings::default();
-        let mut entries = settings.transcription.entries().to_vec();
-        entries.push(cap_meetings::dictionary::Entry::new("Kubernetes"));
-        settings.transcription.dictionary = Some(entries);
-        std::fs::write(
-            dir.path().join(crate::meetings::persist::SETTINGS_FILE),
-            serde_json::to_string(&settings).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            spelled(dir.path()),
-            ["Welcome", "to", "Peacewise", "and", "Kubernetes."]
-        );
-    }
 
     fn dylib(commands: &[(u32, Vec<u32>)]) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -4335,40 +3823,6 @@ mod tests {
         assert!(!parakeet_model_installed(&full));
     }
 
-    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-    #[test]
-    fn an_installed_model_is_split_in_the_background_only_when_it_needs_it() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(
-            !split_installed_dir_in_background(dir.path().to_path_buf()),
-            "no model, nothing to split"
-        );
-        std::fs::write(
-            dir.path().join(crate::parakeet_split::ENCODER),
-            b"a split graph",
-        )
-        .unwrap();
-        assert!(
-            !split_installed_dir_in_background(dir.path().to_path_buf()),
-            "a small graph is already split"
-        );
-        let _meeting = LiveMeeting::start();
-        let big = std::fs::File::create(dir.path().join(crate::parakeet_split::ENCODER)).unwrap();
-        big.set_len(256 * 1024 * 1024).unwrap();
-        assert!(crate::parakeet_split::needs_split(dir.path()));
-        assert!(
-            !split_installed_dir_in_background(dir.path().to_path_buf()),
-            "never during a meeting"
-        );
-    }
-
-    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-    #[test]
-    fn a_download_never_starts_the_encoder_split_during_a_meeting() {
-        let _meeting = LiveMeeting::start();
-        assert!(!split_after_download(PathBuf::from("unused")));
-    }
-
     #[test]
     fn only_the_model_being_downloaded_counts_as_downloading() {
         let mut state = Hub::default();
@@ -4383,30 +3837,6 @@ mod tests {
         assert!(!state.downloading("small"));
         state.download.as_mut().unwrap().state = DownloadState::Completed;
         assert!(!state.downloading("medium"));
-    }
-
-    #[test]
-    fn downloads_generation_and_deletion_block_application_handoffs() {
-        let mut state = Hub::default();
-        assert!(!state.work_in_flight());
-
-        state.download = Some(ModelDownload {
-            model: "small".to_string(),
-            state: DownloadState::Downloading,
-            progress: 25.0,
-            message: "Downloading".to_string(),
-        });
-        assert!(state.work_in_flight());
-
-        state.download.as_mut().unwrap().state = DownloadState::Completed;
-        assert!(!state.work_in_flight());
-
-        state.generating.insert(PathBuf::from("/tmp/recording.cap"));
-        assert!(state.work_in_flight());
-        state.generating.clear();
-
-        state.deleting = Some("small".to_string());
-        assert!(state.work_in_flight());
     }
 
     #[test]

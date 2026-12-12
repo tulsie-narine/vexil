@@ -80,7 +80,11 @@ impl Loss {
     }
 
     pub(crate) fn for_recovery(project: &Path, meta: &cap_project::RecordingMeta) -> Option<Self> {
-        crate::upload::queue::status(project, meta).err()
+        if !matches!(meta.inner, cap_project::RecordingMetaInner::Instant(_)) {
+            return None;
+        }
+        let markers = Self::markers(project).unwrap_or(Some(Self::Unverified));
+        Self::merge(Self::from_meta(meta), markers)
     }
 
     const fn from_tracks(audio: bool, video: bool) -> Option<Self> {
@@ -116,20 +120,6 @@ impl Loss {
             Self::Unverified => UNVERIFIED,
         }
     }
-
-    pub(crate) fn local_warning(self) -> String {
-        use crate::i18n::tr;
-        match self {
-            Self::Audio => tr::main::recovery::local_audio_warning().to_string(),
-            Self::Video => tr::main::recovery::local_video_warning().to_string(),
-            Self::Both => tr::main::recovery::local_both_warning().to_string(),
-            Self::Unverified => tr::main::recovery::local_unverified_warning().to_string(),
-        }
-    }
-}
-
-pub(crate) fn known_error(error: &str) -> bool {
-    Loss::from_message(error).is_some()
 }
 
 pub(crate) fn require_uploadable(content: &Path) -> Result<(), String> {
@@ -138,39 +128,6 @@ pub(crate) fn require_uploadable(content: &Path) -> Result<(), String> {
         return Err(loss.message().into());
     }
     Ok(())
-}
-
-pub(crate) fn require_finished(content: &Path) -> Result<(), String> {
-    instant_video::ensure_finished(content)?;
-    require_uploadable(content)
-}
-
-pub(crate) fn with_current_link(
-    path: std::path::PathBuf,
-    link: String,
-    cx: &mut gpui::App,
-    use_link: impl FnOnce(String, &mut gpui::App) + 'static,
-) {
-    cx.spawn(async move |cx| {
-        let current = cx
-            .background_executor()
-            .spawn(async move {
-                let meta = cap_project::RecordingMeta::load_for_project(&path).ok()?;
-                crate::upload::require_recording_uploadable(&path, &meta).ok()?;
-                meta.sharing.map(|sharing| sharing.link)
-            })
-            .await;
-        if current.as_ref() == Some(&link) {
-            cx.update(|cx| use_link(link, cx));
-        }
-    })
-    .detach();
-}
-
-pub(crate) fn open_link(path: &Path, link: &str, cx: &mut gpui::App) {
-    with_current_link(path.to_path_buf(), link.to_string(), cx, |link, cx| {
-        cx.open_url(&link)
-    });
 }
 
 #[cfg(test)]
@@ -191,9 +148,6 @@ mod tests {
         ] {
             assert_eq!(Loss::from_message(message), Some(Loss::Unverified));
         }
-        assert!(!known_error(
-            "Recording is still being saved. Try again once saving finishes."
-        ));
     }
 
     #[test]
@@ -217,6 +171,5 @@ mod tests {
         std::fs::remove_file(video).unwrap();
         assert_eq!(Loss::markers(project.path()).unwrap(), Some(Loss::Audio));
         assert!(require_uploadable(&content).is_err());
-        assert!(!known_error("other failure"));
     }
 }

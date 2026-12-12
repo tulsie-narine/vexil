@@ -28,7 +28,7 @@ pub fn music_track_ranges(project: &ProjectConfiguration) -> HashMap<&str, (usiz
     };
     let sample_rate = AudioData::SAMPLE_RATE as f64;
 
-    for segment in &timeline.audio_segments {
+    for segment in timeline.timeline_audio_clips() {
         if !segment.enabled || segment.end <= segment.start || segment.volume_db <= MUSIC_SILENCE_DB
         {
             continue;
@@ -44,7 +44,7 @@ pub fn music_track_ranges(project: &ProjectConfiguration) -> HashMap<&str, (usiz
 
         let trim_end = trim_start.saturating_add(duration);
         ranges
-            .entry(segment.path.as_str())
+            .entry(segment.path)
             .and_modify(|(source_start, source_end)| {
                 *source_start = (*source_start).min(trim_start);
                 *source_end = (*source_end).max(trim_end);
@@ -221,6 +221,11 @@ mod music_track_range_tests {
                     { "start": 0.0, "end": 3.0, "path": "off.mp3", "enabled": false },
                     { "start": 2.0, "end": 2.0, "path": "empty.mp3" }
                 ]
+                ,"videoSegments": [
+                    { "start": 5.0, "end": 7.0, "path": "v/display.mp4", "audioPath": "v/audio.ogg", "trimStart": 0.5 },
+                    { "start": 5.0, "end": 7.0, "path": "m/display.mp4", "audioPath": "m/audio.ogg", "muted": true },
+                    { "start": 5.0, "end": 7.0, "path": "n/display.mp4" }
+                ]
             }
         }))
         .expect("the fixture parses");
@@ -229,7 +234,11 @@ mod music_track_range_tests {
         ranges.sort();
         assert_eq!(
             ranges,
-            vec![("a.mp3", (rate, 5 * rate)), ("b.mp3", (0, 3 * rate))]
+            vec![
+                ("a.mp3", (rate, 5 * rate)),
+                ("b.mp3", (0, 3 * rate)),
+                ("v/audio.ogg", (rate / 2, rate * 5 / 2))
+            ]
         );
     }
 }

@@ -42,7 +42,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -82,6 +82,7 @@ use crate::{
 mod blank_start;
 mod clip_reorder;
 mod enhance;
+mod magic_wand;
 mod frame;
 mod frame_image_menu;
 mod loading;
@@ -819,6 +820,7 @@ pub fn preflight(path: &std::path::Path) -> Result<ProjectSummary, String> {
                     hide_cursor: None,
                     voice_eq: None,
                     volume: None,
+                    auto_gain_db: None,
                 })
                 .collect(),
             // `TimelineConfiguration` has no `Default`, so the eight other
@@ -834,6 +836,7 @@ pub fn preflight(path: &std::path::Path) -> Result<ProjectSummary, String> {
             camera3d_segments: Vec::new(),
             style_segments: Vec::new(),
             image_segments: Vec::new(),
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
         });
     }
@@ -1014,7 +1017,9 @@ pub(crate) enum ArrivingFrame {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn preview_as_image(specs: Option<gpui::GpuSpecs>) -> bool {
     cfg!(target_os = "windows")
-        && specs.is_some_and(|specs| crate::onboarding_window::draws_on_cpu(&specs))
+        && specs.is_some_and(|specs| {
+            specs.is_software_emulated || specs.device_name.contains("Basic Render Driver")
+        })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -1219,15 +1224,6 @@ impl PreviewFrameView {
         self.stats = stats;
         self.frame_sequence = self.frame_sequence.wrapping_add(1);
         self.frame_number = frame_number;
-        crate::editor_latency::mark(
-            crate::editor_latency::Stage::Arrived,
-            frame_number,
-            self.frame_sequence,
-        );
-        crate::editor_latency::sized(
-            self.frame_sequence,
-            [frame_size.0 as u32, frame_size.1 as u32],
-        );
         let previous = self.frame.replace(frame);
         cx.notify();
         previous
@@ -1246,7 +1242,6 @@ impl Render for PreviewFrameView {
         let editor = self.editor.clone();
         let painted = self.stats.clone();
         let frame_sequence = self.frame_sequence;
-        let frame_number = self.frame_number;
         let shadow = self.shadow.clone();
 
         gpui::canvas(
@@ -1272,7 +1267,7 @@ impl Render for PreviewFrameView {
                     container: bounds,
                     frame: fitted,
                 }));
-                let scale = window.scale_factor() * crate::editor_latency::backing_scale();
+                let scale = window.scale_factor();
                 let device = [
                     (width * scale).round() as u32,
                     (height * scale).round() as u32,
@@ -1300,11 +1295,6 @@ impl Render for PreviewFrameView {
                 if let Some(stats) = &painted {
                     stats.record_paint(frame_sequence);
                 }
-                crate::editor_latency::mark(
-                    crate::editor_latency::Stage::Painted,
-                    frame_number,
-                    frame_sequence,
-                );
                 paints.painted.set(frame_sequence);
                 if paints.waiting.get() {
                     let editor = editor.clone();
@@ -2337,6 +2327,8 @@ pub struct EditorWindow {
     enhance_hovered: bool,
     enhance_card: Option<Entity<enhance::EnhanceCard>>,
     enhance_card_task: Option<gpui::Task<()>>,
+    magic_wand_pending: Option<u64>,
+    magic_wand_generation: u64,
     pub(crate) tracks: TrackLanes,
     toolbar_menu: Option<OpenToolbarMenu>,
     text_menu: Option<OpenTextMenu>,
@@ -2378,7 +2370,6 @@ pub struct EditorWindow {
     style_presets: style_preset_ui::StylePresetsState,
     caption_sync_signature: Option<u64>,
     pub(crate) export: Option<ExportUi>,
-    pub(crate) sharing: Option<cap_project::SharingMeta>,
     /// The panel's Clips tab (`ClipsSidebar.tsx`): while open, the config
     /// sidebar's place in the panel draws the clips list instead.
     pub(crate) clips: crate::editor_clips::ClipsState,
@@ -2935,9 +2926,6 @@ impl EditorWindow {
             // routes, and `is_transparent()` (`windows.rs:1069-1082`) does not
             // list Editor. The root paints `bg-gray-2 dark:bg-gray-1`.
             theme: Theme::for_window(window, cx, false),
-            sharing: RecordingMeta::load_for_project(&project_path)
-                .ok()
-                .and_then(|meta| meta.sharing),
             pending_save: Rc::new(RefCell::new(PendingProjectSave::new(project_path.clone()))),
             open_project: None,
             project_path,
@@ -3085,6 +3073,8 @@ impl EditorWindow {
             enhance_hovered: false,
             enhance_card: None,
             enhance_card_task: None,
+            magic_wand_pending: None,
+            magic_wand_generation: 0,
             tracks: TrackLanes::from_project(&ProjectConfiguration::default(), false),
             toolbar_menu: None,
             text_menu: None,
@@ -4921,84 +4911,6 @@ impl EditorWindow {
         self.stop_playback(cx);
     }
 
-    pub(crate) fn has_waveforms(&self) -> (bool, bool) {
-        let present = |tables: &[Arc<Vec<f32>>]| tables.iter().any(|peaks| !peaks.is_empty());
-        (
-            present(&self.timeline.mic_waveforms),
-            present(&self.timeline.system_waveforms),
-        )
-    }
-
-    pub(crate) fn has_imported_waveforms(&self) -> bool {
-        !self.timeline.imported_waveforms.is_empty()
-    }
-
-    /// Every imported clip that can draw a waveform has its peak table, or its
-    /// load finished without one (disabled, silent or undecodable files).
-    pub(crate) fn imported_waveforms_settled(&self) -> bool {
-        self.project_ready() && !self.imported_waveforms_stale && !self.imported_waveforms_loading
-    }
-
-    pub(crate) fn waveform_cache_stats(&self) -> crate::editor_timeline::WaveformPathStats {
-        self.timeline.waveform_paths.stats()
-    }
-
-    pub(crate) fn bench_preview_canvas(&self, window: &Window) -> Option<[u32; 2]> {
-        let frame = self.player_frame_rect.get()?.frame;
-        let scale = window.scale_factor() * crate::editor_latency::backing_scale();
-        let device = |length: Pixels| (f32::from(length) * scale).round() as u32;
-        Some([device(frame.size.width), device(frame.size.height)])
-    }
-
-    pub(crate) fn bench_pump_snapshot(&self) -> Option<StatsSnapshot> {
-        self.stats.as_ref().map(|stats| stats.snapshot())
-    }
-
-    pub(crate) fn bench_zoom_end_handle(
-        &self,
-        index: usize,
-        viewport_width: f32,
-    ) -> Option<(u32, f32)> {
-        let segment = self.timeline.segments(TrackKind::Zoom).get(index)?;
-        let content = timeline::content_width(viewport_width);
-        let x = ((segment.end - self.view.transform.position) / self.secs_per_pixel(viewport_width))
-            as f32
-            - 2.;
-        (2.0..content)
-            .contains(&x)
-            .then(|| (segment.lane, timeline::content_left() + x))
-    }
-
-    pub(crate) fn bench_zoom_segment(&self, index: usize) -> Option<(f64, f64)> {
-        self.timeline
-            .segments(TrackKind::Zoom)
-            .get(index)
-            .map(|segment| (segment.start, segment.end))
-    }
-
-    pub(crate) fn bench_zoom_count(&self) -> usize {
-        self.timeline.segments(TrackKind::Zoom).len()
-    }
-
-    pub(crate) fn bench_zoom_to(&mut self, seconds: f64, cx: &mut Context<Self>) {
-        let total = self.total_duration();
-        self.view
-            .transform
-            .update_zoom(seconds, self.playhead, total);
-        cx.notify();
-    }
-
-    /// The pointer moving onto a timeline lane, as the row's hover handler
-    /// reports it.
-    pub(crate) fn bench_hover_lane(
-        &mut self,
-        lane: TrackKind,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.set_hovered_track(Some(lane), window, cx);
-    }
-
     fn capture_playback_key(
         &mut self,
         event: &gpui::KeyDownEvent,
@@ -5804,12 +5716,6 @@ impl EditorWindow {
         sharp
     }
 
-    pub(crate) fn preview_frames_presented(&self) -> Option<u64> {
-        self.stats
-            .as_ref()
-            .map(|stats| stats.presented.load(Ordering::Relaxed))
-    }
-
     /// `onMouseMove` on the timeline container (`TL/index.tsx:1170-1188`):
     /// while paused, the pointer's time becomes `previewTime`; outside the
     /// content column, and at all times while playing, it is cleared.
@@ -6127,6 +6033,7 @@ impl EditorWindow {
                 let index = selection.indices[0];
                 match selection.track {
                     TrackKind::Image => Some(crate::editor_canvas::CanvasSelection::Image(index)),
+                    TrackKind::Video => Some(crate::editor_canvas::CanvasSelection::Video(index)),
                     TrackKind::Text => Some(crate::editor_canvas::CanvasSelection::Text(index)),
                     TrackKind::Mask => Some(crate::editor_canvas::CanvasSelection::Mask(index)),
                     TrackKind::Shape => Some(crate::editor_canvas::CanvasSelection::Shape(index)),
@@ -6305,6 +6212,7 @@ impl EditorWindow {
                 } else if matches!(
                     kind,
                     TrackKind::Image
+                        | TrackKind::Video
                         | TrackKind::Style
                         | TrackKind::Audio
                         | TrackKind::Caption
@@ -6406,6 +6314,14 @@ impl EditorWindow {
         } else {
             None
         };
+        let video_segment = if kind == TrackKind::Video {
+            self.project
+                .timeline
+                .as_ref()
+                .and_then(|timeline| timeline.video_segments.get(index))
+        } else {
+            None
+        };
         let kind_of_drag = match (kind, hit) {
             // The clip's handles: recording-domain, no promotion threshold, no
             // selection on release.
@@ -6421,9 +6337,11 @@ impl EditorWindow {
                 let bounds = edits::trim_start_bounds(segments, lane, index, min, total);
                 Some(DragKind::TrimStart {
                     start,
-                    bounds: audio_segment.map_or(bounds, |segment| {
-                        edits::audio_trim_start_bounds(segment, bounds)
-                    }),
+                    bounds: match (audio_segment, video_segment) {
+                        (Some(segment), _) => edits::audio_trim_start_bounds(segment, bounds),
+                        (_, Some(segment)) => edits::video_trim_start_bounds(segment, bounds),
+                        _ => bounds,
+                    },
                 })
             }
             (_, Hit::Handle { start: false, .. }) => {
@@ -6431,9 +6349,11 @@ impl EditorWindow {
                 let bounds = edits::trim_end_bounds(segments, lane, index, min, total);
                 Some(DragKind::TrimEnd {
                     end: drawn_end,
-                    bounds: audio_segment.map_or(bounds, |segment| {
-                        edits::audio_trim_end_bounds(segment, bounds)
-                    }),
+                    bounds: match (audio_segment, video_segment) {
+                        (Some(segment), _) => edits::audio_trim_end_bounds(segment, bounds),
+                        (_, Some(segment)) => edits::video_trim_end_bounds(segment, bounds),
+                        _ => bounds,
+                    },
                 })
             }
             (_, Hit::Body { .. }) => Some(DragKind::Move {
@@ -6502,6 +6422,7 @@ impl EditorWindow {
             kind,
             TrackKind::Style
                 | TrackKind::Image
+                | TrackKind::Video
                 | TrackKind::Text
                 | TrackKind::Shape
                 | TrackKind::Mask
@@ -6816,6 +6737,7 @@ impl EditorWindow {
         } = pending;
         match kind {
             TrackKind::Image => self.import_image_for_lane(lane, time, window, cx),
+            TrackKind::Video => self.import_video_for_lane(lane, time, window, cx),
             TrackKind::Style => self.add_style_at(lane, time, window, cx),
             TrackKind::Audio => self.open_audio_picker(lane, time, cx),
             TrackKind::Caption => {
@@ -6913,6 +6835,7 @@ impl EditorWindow {
         for track in [
             TrackKind::Style,
             TrackKind::Image,
+            TrackKind::Video,
             TrackKind::Clip,
             TrackKind::Caption,
             TrackKind::Keyboard,
@@ -8802,6 +8725,7 @@ impl EditorWindow {
         let count = match kind {
             TrackKind::Style => &mut self.tracks.style,
             TrackKind::Image => &mut self.tracks.image,
+            TrackKind::Video => &mut self.tracks.video,
             TrackKind::Text => &mut self.tracks.text,
             TrackKind::Mask => &mut self.tracks.mask,
             TrackKind::Shape => &mut self.tracks.shape,
@@ -8812,6 +8736,7 @@ impl EditorWindow {
         let used = match (kind, self.project.timeline.as_ref()) {
             (TrackKind::Style, Some(timeline)) => edits::used_lane_count(&timeline.style_segments),
             (TrackKind::Image, Some(timeline)) => edits::used_lane_count(&timeline.image_segments),
+            (TrackKind::Video, Some(timeline)) => edits::used_lane_count(&timeline.video_segments),
             (TrackKind::Text, Some(timeline)) => edits::used_lane_count(&timeline.text_segments),
             (TrackKind::Mask, Some(timeline)) => edits::used_lane_count(&timeline.mask_segments),
             (TrackKind::Shape, Some(timeline)) => edits::used_lane_count(&timeline.shape_segments),
@@ -8822,6 +8747,7 @@ impl EditorWindow {
         match kind {
             TrackKind::Style => self.tracks.style = next,
             TrackKind::Image => self.tracks.image = next,
+            TrackKind::Video => self.tracks.video = next,
             TrackKind::Text => self.tracks.text = next,
             TrackKind::Mask => self.tracks.mask = next,
             TrackKind::Shape => self.tracks.shape = next,
@@ -8930,7 +8856,10 @@ impl EditorWindow {
     fn split_at_playhead(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let time = self.split_time();
         if let Some(selection) = self.selection.clone()
-            && matches!(selection.track, TrackKind::Style | TrackKind::Image)
+            && matches!(
+                selection.track,
+                TrackKind::Style | TrackKind::Image | TrackKind::Video
+            )
             && selection.indices.len() == 1
         {
             let index = selection.indices[0];
@@ -9318,11 +9247,7 @@ impl EditorWindow {
         self.name_input
             .update(cx, |input, cx| input.set_text(draft.clone(), cx));
         tracing::info!(name = %draft, "renamed project");
-        // The main window, Settings and the tray list recordings by name, and
-        // closing the editor refreshes them only when the thumbnail changed.
-        if !crate::library::release_fresh_blank(&path, cx) {
-            cx.defer(crate::app_windows::refresh_library_after_delete);
-        }
+        crate::library::release_fresh_blank(&path, cx);
         cx.notify();
         Ok(())
     }
@@ -10004,7 +9929,7 @@ impl EditorWindow {
             .is_some_and(|export| export.phase.is_busy())
         {
             Some(tr::editor::window::busy::export())
-        } else if self.clips.is_importing() {
+        } else if self.clips.is_importing() || self.sidebar.importing_video.is_some() {
             Some(tr::editor::window::busy::clip_import())
         } else {
             self.voiceover_busy_reason()
@@ -10342,27 +10267,6 @@ impl EditorWindow {
         self.apply_project_preset(next, window, cx);
     }
 
-    /// An automation's Apply preset. The preset is on disk when this returns,
-    /// not 250 ms later, because the rule's next action (an Export, say)
-    /// reads the project from disk straight away.
-    pub(crate) fn apply_preset_config(
-        &mut self,
-        config: &serde_json::Value,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        if !self.project_ready() {
-            return Err(crate::automation::EDITOR_LOADING.to_string());
-        }
-        let next = crate::presets::apply_preset(config, &self.project)
-            .ok_or_else(|| "The preset could not be read".to_string())?;
-        self.apply_project_preset(next, window, cx);
-        self.pending_save
-            .borrow_mut()
-            .try_flush()
-            .map_err(|error| tr::editor::window::save_failed(self.project_path.display(), error))
-    }
-
     /// The built-in Default row: Cap's own look, with this project's timeline
     /// and clips kept.
     fn apply_default_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -10543,7 +10447,7 @@ impl EditorWindow {
 
     fn add_track_kind(&mut self, kind: TrackKind, window: &mut Window, cx: &mut Context<Self>) {
         match kind {
-            TrackKind::Style | TrackKind::Image => {
+            TrackKind::Style | TrackKind::Image | TrackKind::Video => {
                 let lane_count = self.tracks.count(kind);
                 let segments = self.timeline.segments(kind);
                 let length = 3.0;
@@ -10556,10 +10460,10 @@ impl EditorWindow {
                         })
                     })
                     .unwrap_or(lane_count);
-                if kind == TrackKind::Style {
-                    self.add_style_at(lane, self.playhead, window, cx);
-                } else {
-                    self.import_image_for_lane(lane, self.playhead, window, cx);
+                match kind {
+                    TrackKind::Style => self.add_style_at(lane, self.playhead, window, cx),
+                    TrackKind::Video => self.import_video_for_lane(lane, self.playhead, window, cx),
+                    _ => self.import_image_for_lane(lane, self.playhead, window, cx),
                 }
             }
             TrackKind::Audio => {
@@ -11044,6 +10948,219 @@ impl EditorWindow {
         ) {
             self.sidebar.image_import_error = None;
             self.set_selection(Some(Selection::single(TrackKind::Image, index)), cx);
+            self.seek_to_time(start, cx);
+        }
+    }
+
+    fn import_video_for_lane(
+        &mut self,
+        lane: u32,
+        time: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sidebar.importing_video.is_some() || self.clips.is_importing() {
+            self.show_notice(tr::editor::window::busy::clip_import(), window, cx);
+            return;
+        }
+        self.end_field_edit(cx);
+        self.close_color_picker(cx);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.sidebar.importing_video = Some(cancelled.clone());
+        let project_path = self.project_path.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            #[cfg(target_os = "linux")]
+            let source = crate::platform::open_file_panel_async(
+                &[(
+                    tr::import::filter::video(),
+                    crate::import::VIDEO_IMPORT_EXTENSIONS,
+                )],
+                None,
+                cx,
+            )
+            .await;
+            #[cfg(not(target_os = "linux"))]
+            let source = crate::import::pick_import_file(
+                &[(
+                    tr::import::filter::video(),
+                    crate::import::VIDEO_IMPORT_EXTENSIONS,
+                )],
+                cx,
+            )
+            .await;
+            let is_current = |this: &Self| {
+                this.sidebar
+                    .importing_video
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &cancelled))
+            };
+            let Some(source) = source else {
+                this.update(cx, |this, cx| {
+                    if is_current(this) {
+                        this.sidebar.importing_video = None;
+                    }
+                    cx.notify();
+                })
+                .ok();
+                return;
+            };
+            if this
+                .update(cx, |this, cx| {
+                    crate::library::release_fresh_blank(&this.project_path, cx);
+                })
+                .is_err()
+            {
+                return;
+            }
+            let progress = Arc::new(AtomicU32::new(0));
+            let (send, receive) = flume::bounded(1);
+            let worker_cancelled = cancelled.clone();
+            let worker_progress = progress.clone();
+            let in_flight = crate::import::InFlightImport::begin();
+            let worker = std::thread::Builder::new()
+                .name("cap-video-overlay-import".to_string())
+                .stack_size(crate::MEDIA_THREAD_STACK_SIZE)
+                .spawn(move || {
+                    let _in_flight = in_flight;
+                    let result = crate::import::transcode_overlay_video(
+                        &source,
+                        &project_path,
+                        &worker_cancelled,
+                        &|value| {
+                            worker_progress
+                                .store((value.clamp(0.0, 1.0) * 100.0) as u32, Ordering::Release);
+                        },
+                    );
+                    let _ = send.send(result);
+                });
+            let result = match worker {
+                Err(error) => Err(error.to_string()),
+                Ok(_) => {
+                    let mut shown = None;
+                    loop {
+                        match receive.try_recv() {
+                            Ok(result) => break result,
+                            Err(flume::TryRecvError::Disconnected) => {
+                                break Err("Video import worker failed".to_string());
+                            }
+                            Err(flume::TryRecvError::Empty) => {}
+                        }
+                        cx.background_executor()
+                            .timer(Duration::from_millis(250))
+                            .await;
+                        let percent = progress.load(Ordering::Acquire);
+                        let alive = this
+                            .update_in(cx, |this, window, cx| {
+                                if !is_current(this) {
+                                    return false;
+                                }
+                                if shown != Some(percent) {
+                                    shown = Some(percent);
+                                    this.show_notice(
+                                        tr::import::progress::converting(percent),
+                                        window,
+                                        cx,
+                                    );
+                                }
+                                true
+                            })
+                            .unwrap_or(false);
+                        if !alive {
+                            cancelled.store(true, Ordering::Release);
+                        }
+                    }
+                }
+            };
+            this.update_in(cx, |this, window, cx| {
+                if !is_current(this) {
+                    return;
+                }
+                this.sidebar.importing_video = None;
+                this.notice = None;
+                match result {
+                    Ok(imported) => this.commit_video_import(lane, time, imported, window, cx),
+                    Err(error) => {
+                        if !cancelled.load(Ordering::Acquire) {
+                            this.show_notice(tr::import::video_failed(error), window, cx);
+                        }
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn commit_video_import(
+        &mut self,
+        lane: u32,
+        time: f64,
+        imported: crate::import::ImportedEditorVideo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !edits::ensure_timeline(&mut self.project, &self.clip_display_durations) {
+            self.show_notice(
+                tr::editor::window::image::recording_unavailable(),
+                window,
+                cx,
+            );
+            return;
+        }
+        let start = time.max(0.0);
+        let end = start + imported.duration;
+        let segments = self
+            .project
+            .timeline
+            .as_ref()
+            .map_or(&[][..], |timeline| timeline.video_segments.as_slice());
+        let lane = if segments
+            .iter()
+            .any(|segment| segment.track == lane && segment.end > start && segment.start < end)
+        {
+            self.tracks.video.max(edits::used_lane_count(segments))
+        } else {
+            lane
+        };
+        let output = self
+            .frame_layout
+            .map_or([1920, 1080], |layout| layout.output_size);
+        let ratio = f64::from(imported.width.max(1)) / f64::from(imported.height.max(1))
+            * f64::from(output[1])
+            / f64::from(output[0]);
+        let size = if ratio >= 1.0 {
+            cap_project::XY::new(0.5, 0.5 / ratio)
+        } else {
+            cap_project::XY::new(0.5 * ratio, 0.5)
+        };
+        self.tracks.video = self.tracks.video.max(lane + 1);
+        let mut index = 0;
+        if self.edit(
+            |timeline| {
+                index = edits::insert_video_segment(
+                    timeline,
+                    cap_project::VideoSegment {
+                        start,
+                        end,
+                        track: lane,
+                        path: imported.path,
+                        audio_path: imported.audio_path,
+                        name: imported.name,
+                        fps: imported.fps,
+                        source_duration: imported.duration,
+                        source_size: cap_project::XY::new(imported.width, imported.height),
+                        size,
+                        ..Default::default()
+                    },
+                );
+                true
+            },
+            window,
+            cx,
+        ) {
+            self.set_selection(Some(Selection::single(TrackKind::Video, index)), cx);
             self.seek_to_time(start, cx);
         }
     }
@@ -13228,47 +13345,14 @@ impl EditorWindow {
                             } else {
                                 gpui::transparent_black()
                             })
-                            .map(|field| {
-                                if crate::streaming_mode::enabled() {
-                                    let name = self.name_input.read(cx).text().to_string();
-                                    field.child(
-                                        div()
-                                            .id("editor-name-hidden")
-                                            .px(px(1.))
-                                            .truncate()
-                                            .text_size(px(13.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(Hsla::from(theme.editor.text_1))
-                                            .child(
-                                                crate::streaming_mode::title(
-                                                    crate::streaming_mode::TitleKind::Recording,
-                                                    &name,
-                                                )
-                                                .into_owned(),
-                                            )
-                                            .tooltip(move |_, cx| {
-                                                ui::Tooltip::new(
-                                                    &theme,
-                                                    tr::streaming_mode::rename_blocked(),
-                                                )
-                                                .view(cx)
-                                            }),
-                                    )
-                                } else {
-                                    field.child(
-                                        ui::TextInput::bare(
-                                            &theme,
-                                            "editor-name",
-                                            &self.name_input,
-                                        )
-                                        .fit_content()
-                                        .padding_x(px(1.))
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(Hsla::from(theme.editor.text_1)),
-                                    )
-                                }
-                            }),
+                            .child(
+                                ui::TextInput::bare(&theme, "editor-name", &self.name_input)
+                                    .fit_content()
+                                    .padding_x(px(1.))
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(Hsla::from(theme.editor.text_1)),
+                            ),
                     )
                     .child(
                         div()
@@ -13334,9 +13418,6 @@ impl EditorWindow {
                             })),
                     )
                     .child(div().w(px(6.)).flex_none())
-                    .when(self.sharing.is_some(), |group| {
-                        group.child(self.render_reupload_button(cx))
-                    })
                     .child(self.render_export_button(cx))
                     .relative()
                     .children((!self.visual_ready()).then(|| {
@@ -13602,6 +13683,7 @@ impl EditorWindow {
                     .items_center()
                     .flex_none()
                     .gap(px(8.))
+                    .child(self.render_magic_wand(!narrow, cx))
                     .child(self.render_preview_enhance(!narrow, cx))
                     .child(self.header_divider())
                     // The quality picker and its name, one group with one
@@ -13879,10 +13961,7 @@ impl EditorWindow {
                     .max_w(px(520.))
                     .text_size(px(12.))
                     .text_color(Hsla::from(theme.editor.text_3))
-                    .child(SharedString::from(
-                        crate::streaming_mode::text(&self.project_path.display().to_string())
-                            .into_owned(),
-                    )),
+                    .child(SharedString::from(self.project_path.display().to_string())),
             )
     }
 
@@ -14751,7 +14830,8 @@ impl EditorWindow {
                 | TrackKind::Mask
                 | TrackKind::Audio
                 | TrackKind::Style
-                | TrackKind::Image => Some(tr::editor::window::track::delete()),
+                | TrackKind::Image
+                | TrackKind::Video => Some(tr::editor::window::track::delete()),
                 TrackKind::Zoom | TrackKind::ThreeD | TrackKind::Scene => {
                     (!model.segments(kind).is_empty()).then(tr::editor::window::track::clear_all)
                 }
@@ -15160,7 +15240,8 @@ impl EditorWindow {
                                                 | TrackKind::Mask
                                                 | TrackKind::Audio
                                                 | TrackKind::Style
-                                                | TrackKind::Image => {
+                                                | TrackKind::Image
+                                                | TrackKind::Video => {
                                                     this.delete_track_lane(kind, lane, window, cx);
                                                 }
                                                 TrackKind::Zoom
@@ -16196,7 +16277,6 @@ async fn rerender_paused_frame_enhanced(instance: &EditorInstance, resolution: X
 /// `set_playhead_position` would move the playhead and render nothing --
 /// the classic "the editor opened but the canvas is black" bug.
 pub fn request_frame(instance: &EditorInstance, frame_number: u32, resolution: XY<u32>) {
-    crate::editor_latency::mark(crate::editor_latency::Stage::Demand, frame_number, 0);
     instance
         .preview_tx
         .send_modify(|value| *value = Some((frame_number, EDITOR_PREVIEW_FPS, resolution)));
@@ -16213,15 +16293,6 @@ pub fn make_frame_callback(
 ) -> cap_editor::EditorFrameCallback {
     Box::new(move |output, layout| {
         stats.rendered.fetch_add(1, Ordering::Relaxed);
-        if crate::editor_latency::enabled() {
-            let frame_number = match &output {
-                EditorFrameOutput::Rgba(frame) => frame.frame_number,
-                EditorFrameOutput::Nv12(frame) => frame.frame_number,
-                #[cfg(target_os = "macos")]
-                EditorFrameOutput::Surface(frame) => frame.frame_number,
-            };
-            crate::editor_latency::mark(crate::editor_latency::Stage::Rendered, frame_number, 0);
-        }
         #[cfg(target_os = "windows")]
         let sent = tx
             .send_timeout((output, layout), Duration::from_millis(100))
@@ -17183,23 +17254,6 @@ mod tests {
         assert!(!project_path.exists());
     }
 
-    /// An automation's Apply preset waits for an editor still loading its
-    /// project instead of reporting success for a preset it never applied.
-    #[cfg(target_os = "linux")]
-    #[gpui::test]
-    fn an_automation_preset_waits_for_the_editor_to_load(cx: &mut gpui::TestAppContext) {
-        let project = tempfile::tempdir().unwrap();
-        let project_path = project.path().to_path_buf();
-        let (editor, cx) = cx
-            .add_window_view(move |window, cx| EditorWindow::new(project_path.clone(), window, cx));
-        let config = serde_json::to_value(ProjectConfiguration::default()).unwrap();
-        let result = editor.update_in(cx, |editor, window, cx| {
-            editor.apply_preset_config(&config, window, cx)
-        });
-        assert_eq!(result, Err(crate::automation::EDITOR_LOADING.to_string()));
-        assert!(!project.path().join("project-config.json").exists());
-    }
-
     /// An arrow held in the crop dialog keeps nudging every frame until its
     /// key-up. A window that loses focus mid-hold (Cmd-Tab) never gets that
     /// key-up, so deactivation has to release the keys itself.
@@ -17446,6 +17500,7 @@ mod tests {
         editor.project.timeline = Some(TimelineConfiguration {
             style_segments: Vec::new(),
             image_segments: Vec::new(),
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
             segments: Vec::new(),
             transitions: Vec::new(),
@@ -17568,6 +17623,7 @@ mod tests {
                     ..Default::default()
                 }],
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 camera3d_segments: Vec::new(),
             });
@@ -17624,6 +17680,7 @@ mod tests {
                     ..Default::default()
                 }],
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 camera3d_segments: Vec::new(),
             });
@@ -17721,7 +17778,7 @@ mod tests {
     }
 
     #[test]
-    fn new_zooms_start_at_the_zoom_amount_settings_shows() {
+    fn new_zooms_start_at_the_stored_zoom_amount() {
         let settings = tempfile::tempdir().unwrap();
         let store = settings.path().join("store");
         for (contents, expected) in [
@@ -17737,10 +17794,8 @@ mod tests {
         ] {
             std::fs::write(&store, contents).unwrap();
             crate::store::set_test_tauri_store_path(Some(store.clone()));
-            let shown = crate::store::GeneralSettings::load().new_zoom_amount();
             let amount = new_zoom_amount(cap_project::auto_zoom::AUTO_ZOOM_VERSION);
             crate::store::set_test_tauri_store_path(None);
-            assert_eq!(f64::from(shown), expected, "{contents}");
             assert_eq!(amount, expected, "{contents}");
         }
     }
@@ -17947,6 +18002,7 @@ mod tests {
                     hide_cursor: None,
                     voice_eq: None,
                     volume: None,
+                    auto_gain_db: None,
                 }],
                 transitions: Vec::new(),
                 zoom_segments: Vec::new(),
@@ -17959,6 +18015,7 @@ mod tests {
                 camera3d_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
             }),
             captions: Some(cap_project::CaptionsData {
@@ -18299,6 +18356,7 @@ mod tests {
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     },
                     cap_project::TimelineSegment {
                         recording_clip: 0,
@@ -18310,6 +18368,7 @@ mod tests {
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     },
                 ],
                 transitions: Vec::new(),
@@ -18323,6 +18382,7 @@ mod tests {
                 camera3d_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
             }),
             captions: Some(cap_project::CaptionsData {
@@ -18554,6 +18614,7 @@ mod tests {
             timeline: Some(TimelineConfiguration {
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 segments: Vec::new(),
                 transitions: Vec::new(),
@@ -20215,6 +20276,7 @@ mod tests {
             editor.project.timeline = Some(TimelineConfiguration {
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 segments: Vec::new(),
                 transitions: Vec::new(),

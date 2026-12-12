@@ -2,8 +2,8 @@
 //! screenshot bar), so they look and behave the same.
 
 use gpui::{
-    Div, ElementId, FontWeight, InteractiveElement as _, ParentElement as _, Stateful,
-    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px, rgb,
+    Div, ElementId, FontWeight, InteractiveElement as _, ParentElement as _, Stateful, Styled as _,
+    div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::theme::Theme;

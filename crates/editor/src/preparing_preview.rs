@@ -383,7 +383,7 @@ pub(crate) fn validate_input(input: &PreparingPreviewInput) -> Result<f64, Prepa
         || !timeline.text_segments.is_empty()
         || !timeline.caption_segments.is_empty()
         || !timeline.keyboard_segments.is_empty()
-        || !timeline.audio_segments.is_empty()
+        || timeline.has_timeline_audio()
         || !timeline.style_segments.is_empty()
         || !timeline.image_segments.is_empty()
         || !timeline.shape_segments.is_empty()

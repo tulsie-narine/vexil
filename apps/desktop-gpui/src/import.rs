@@ -1,7 +1,6 @@
 //! Media import -- the gpui port of the Tauri binary's `import.rs`: a picked
-//! video is transcoded into a fresh `.cap` studio bundle, a picked image
-//! becomes a screenshot bundle, and progress is reported through a global the
-//! main window's library panel draws.
+//! video is transcoded into a fresh `.cap` studio bundle, which opens in the
+//! editor once it is complete.
 //!
 //! The Tauri version encodes through `cap-enc-ffmpeg`
 //! (`H264EncoderBuilder` / `OpusEncoder`), which is not a dependency of this
@@ -9,7 +8,7 @@
 //! exercises are transcribed here onto the same `ffmpeg-next` this app already
 //! builds (each function cites its source). Progress travels the tray-channel
 //! shape: the worker thread owns a `flume::Sender` and a foreground task
-//! drains it into [`ActiveImports`] with a clean gpui borrow.
+//! drains it with a clean gpui borrow.
 
 use std::{
     path::{Path, PathBuf},
@@ -18,12 +17,11 @@ use std::{
 };
 
 use cap_project::{
-    AudioMeta, Cursors, MultipleSegment, MultipleSegments, Platform, ProjectConfiguration,
-    RecordingMeta, RecordingMetaInner, SingleSegment, StudioRecordingMeta, StudioRecordingStatus,
-    VideoMeta,
+    AudioMeta, Cursors, MultipleSegment, MultipleSegments, Platform, RecordingMeta,
+    RecordingMetaInner, StudioRecordingMeta, StudioRecordingStatus, VideoMeta,
 };
 use ffmpeg::{ChannelLayout, codec as avcodec, format as avformat};
-use gpui::{App, Global};
+use gpui::App;
 
 use crate::i18n::tr;
 
@@ -33,13 +31,11 @@ mod hw_linux;
 /// `import.rs:38-44` in the Tauri binary.
 pub const VIDEO_IMPORT_EXTENSIONS: &[&str] =
     &["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v", "flv"];
-pub const IMAGE_IMPORT_EXTENSIONS: &[&str] =
-    &["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"];
 pub const AUDIO_IMPORT_EXTENSIONS: &[&str] = &["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"];
 /// The tray's combined "Media Files" filter (`src-tauri/src/tray.rs:845-851`).
 const MEDIA_IMPORT_EXTENSIONS: &[&str] = &[
-    "mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v", "flv", "png", "jpg", "jpeg", "webp", "gif",
-    "bmp", "tif", "tiff", "mp3", "wav", "m4a", "aac", "ogg", "opus", "flac",
+    "mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v", "flv", "mp3", "wav", "m4a", "aac", "ogg",
+    "opus", "flac",
 ];
 pub(crate) const OVERLAY_IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp"];
 const MAX_IMAGE_DIMENSION: u32 = 16_384;
@@ -67,10 +63,6 @@ fn has_supported_extension(path: &Path, extensions: &[&str]) -> bool {
 
 pub fn is_supported_video_import_path(path: &Path) -> bool {
     path.is_file() && has_supported_extension(path, VIDEO_IMPORT_EXTENSIONS)
-}
-
-pub fn is_supported_image_import_path(path: &Path) -> bool {
-    path.is_file() && has_supported_extension(path, IMAGE_IMPORT_EXTENSIONS)
 }
 
 pub fn is_supported_audio_import_path(path: &Path) -> bool {
@@ -163,17 +155,10 @@ fn imported_video_meta(
 }
 
 // ---------------------------------------------------------------------------
-// Progress state -- what the main window's library panel draws
+// Progress state
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImportKind {
-    Video,
-    Image,
-}
-
-/// `ImportStage` (`import.rs:47-53`). Terminal stages never sit in
-/// [`ActiveImports`] -- the drain removes the entry and acts instead.
+/// `ImportStage` (`import.rs:47-53`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImportStage {
     Probing,
@@ -183,33 +168,12 @@ pub enum ImportStage {
     Failed,
 }
 
-/// One `VideoImportProgress` event (`import.rs:55-61`), as state instead of an
-/// event: the worker sends snapshots and the drain keeps only the latest.
+/// One `VideoImportProgress` event (`import.rs:55-61`).
 #[derive(Clone, Debug)]
 pub struct ImportProgress {
-    pub kind: ImportKind,
     pub project_path: PathBuf,
-    pub pretty_name: String,
     pub stage: ImportStage,
-    pub progress: f64,
     pub message: String,
-}
-
-#[derive(Default)]
-pub struct ActiveImports(pub Vec<ImportProgress>);
-
-impl Global for ActiveImports {}
-
-/// Every import currently running, for render code. Cloned because paints hold
-/// no long borrow on globals and the list is a handful of entries at most.
-pub fn imports_snapshot(cx: &App) -> Vec<ImportProgress> {
-    cx.try_global::<ActiveImports>()
-        .map(|imports| imports.0.clone())
-        .unwrap_or_default()
-}
-
-pub fn imports_in_flight(cx: &App) -> bool {
-    ACTIVE_IMPORT_WORKERS.load(Ordering::Acquire) != 0 || !imports_snapshot(cx).is_empty()
 }
 
 pub(crate) struct InFlightImport;
@@ -229,110 +193,18 @@ impl Drop for InFlightImport {
 
 /// One worker->UI update, applied with a clean gpui borrow.
 fn apply_progress(update: ImportProgress, cx: &mut App) {
-    if !cx.has_global::<ActiveImports>() {
-        cx.set_global(ActiveImports::default());
-    }
-
-    let terminal = matches!(update.stage, ImportStage::Complete | ImportStage::Failed);
-    let complete = update.stage == ImportStage::Complete;
-    let kind = update.kind;
-    let project_path = update.project_path.clone();
-
-    {
-        let imports = cx.global_mut::<ActiveImports>();
-        if terminal {
-            imports.0.retain(|entry| entry.project_path != project_path);
-        } else if let Some(existing) = imports
-            .0
-            .iter_mut()
-            .find(|entry| entry.project_path == update.project_path)
-        {
-            *existing = update;
-        } else {
-            imports.0.push(update);
-        }
-    }
-
-    if complete {
-        refresh_libraries(cx);
+    if update.stage == ImportStage::Complete && cx.has_global::<crate::app_windows::AppWindows>() {
         // `importVideoPath` opens the editor on the imported bundle; the
         // Tauri version opens it up front and shows `ImportProgress.tsx`
         // inside, this app opens it once the bundle is Complete (deviation:
-        // the gpui editor has no importing screen). `importImagePath` ends in
-        // `ShowCapWindow::ScreenshotEditor` the same way.
-        if cx.has_global::<crate::app_windows::AppWindows>() {
-            match kind {
-                ImportKind::Video => crate::app_windows::open_editor(project_path, cx),
-                ImportKind::Image => crate::app_windows::open_screenshot_editor(project_path, cx),
-            }
-        }
+        // the gpui editor has no importing screen).
+        crate::app_windows::open_editor(update.project_path, cx);
     }
-
-    repaint_main_window(cx);
-}
-
-/// The refresh seam a finished import rides: the Recents carousel, the
-/// settings Recordings page and the tray's Previous submenu
-/// (`refresh_library_after_delete`), and the open library panel.
-pub(crate) fn refresh_libraries(cx: &mut App) {
-    if !cx.has_global::<crate::app_windows::AppWindows>() {
-        return;
-    }
-    crate::app_windows::refresh_library_after_delete(cx);
-    let main = cx.global::<crate::app_windows::AppWindows>().main;
-    main.update(cx, |view, window, cx| view.refresh_open_library(window, cx))
-        .ok();
-}
-
-/// The main window is rarely the active window while an import ticks, and an
-/// inactive window only repaints when asked (the `refresh_recents` rule).
-fn repaint_main_window(cx: &mut App) {
-    if !cx.has_global::<crate::app_windows::AppWindows>() {
-        return;
-    }
-    let main = cx.global::<crate::app_windows::AppWindows>().main;
-    main.update(cx, |_, window, cx| {
-        cx.notify();
-        window.refresh();
-    })
-    .ok();
 }
 
 // ---------------------------------------------------------------------------
 // Public API -- the pickers and the path seams the settings pages will call
 // ---------------------------------------------------------------------------
-
-pub fn pick_and_import_video(cx: &mut App) {
-    cx.spawn(async move |cx| {
-        // Blocking modal, so from a spawned task with no borrow held -- the
-        // `save_file_panel` rule.
-        let Some(path) = pick_import_file(
-            &[(tr::import::filter::video(), VIDEO_IMPORT_EXTENSIONS)],
-            cx,
-        )
-        .await
-        else {
-            return;
-        };
-        cx.update(|cx| import_video_from_path(path, cx));
-    })
-    .detach();
-}
-
-pub fn pick_and_import_image(cx: &mut App) {
-    cx.spawn(async move |cx| {
-        let Some(path) = pick_import_file(
-            &[(tr::import::filter::image(), IMAGE_IMPORT_EXTENSIONS)],
-            cx,
-        )
-        .await
-        else {
-            return;
-        };
-        cx.update(|cx| import_image_from_path(path, cx));
-    })
-    .detach();
-}
 
 /// The tray's "Import Media...": one picker over both filters, routed by
 /// extension (`src-tauri/src/tray.rs:839-911`).
@@ -342,7 +214,6 @@ pub fn pick_and_import_media(cx: &mut App) {
             &[
                 (tr::import::filter::media(), MEDIA_IMPORT_EXTENSIONS),
                 (tr::import::filter::video(), VIDEO_IMPORT_EXTENSIONS),
-                (tr::import::filter::image(), IMAGE_IMPORT_EXTENSIONS),
                 (tr::import::filter::audio(), AUDIO_IMPORT_EXTENSIONS),
             ],
             cx,
@@ -353,8 +224,6 @@ pub fn pick_and_import_media(cx: &mut App) {
         };
         if is_supported_video_import_path(&path) {
             cx.update(|cx| import_video_from_path(path, cx));
-        } else if is_supported_image_import_path(&path) {
-            cx.update(|cx| import_image_from_path(path, cx));
         } else if is_supported_audio_import_path(&path) {
             cx.update(|cx| import_audio_from_path(path, cx));
         } else {
@@ -385,13 +254,6 @@ pub fn import_audio_from_path(source_path: PathBuf, cx: &mut App) {
     );
 }
 
-/// `start_image_import`: decodes on a worker thread and writes a screenshot
-/// bundle under `<app data>/screenshots`.
-pub fn import_image_from_path(source_path: PathBuf, cx: &mut App) {
-    tracing::info!(source = %source_path.display(), "starting image import");
-    spawn_import(cx, move |tx| run_image_import(&source_path, &tx));
-}
-
 /// One worker thread plus its foreground drain. A dedicated thread rather
 /// than the background executor because a transcode holds it for the whole
 /// conversion -- `tokio::task::spawn_blocking`'s role in the Tauri version.
@@ -412,8 +274,8 @@ fn spawn_import(cx: &mut App, work: impl FnOnce(flume::Sender<ImportProgress>) +
 
     cx.spawn(async move |cx| {
         // Every worker path ends each import it reported with Complete or
-        // Failed. One that panics drops the sender first, and its entry would
-        // otherwise keep `imports_in_flight` true for the rest of the session.
+        // Failed. One that panics drops the sender first, so its import is
+        // reported as failed here instead.
         let mut unfinished: Vec<ImportProgress> = Vec::new();
         while let Ok(update) = rx.recv_async().await {
             unfinished.retain(|entry| entry.project_path != update.project_path);
@@ -424,7 +286,6 @@ fn spawn_import(cx: &mut App, work: impl FnOnce(flume::Sender<ImportProgress>) +
         }
         for mut update in unfinished {
             update.stage = ImportStage::Failed;
-            update.progress = 0.0;
             update.message = IMPORT_STOPPED.to_string();
             drain_progress(update, cx);
         }
@@ -435,13 +296,12 @@ fn spawn_import(cx: &mut App, work: impl FnOnce(flume::Sender<ImportProgress>) +
 fn drain_progress(update: ImportProgress, cx: &mut gpui::AsyncApp) {
     let failed = update.stage == ImportStage::Failed;
     let cancelled = failed && update.message == IMPORT_CANCELLED;
-    let kind = update.kind;
     let message = update.message.clone();
     cx.update(|cx| apply_progress(update, cx));
     if failed && !cancelled {
         // Outside the update: the modal spins AppKit's own run loop
         // and may not hold a gpui borrow (the `confirm_dialog` rule).
-        show_import_error(kind, &message);
+        show_import_error(&message);
     }
 }
 
@@ -476,20 +336,13 @@ pub(crate) async fn pick_import_file(
 
 /// `showImportError` (`utils/importMedia.ts:88-97`) / the tray's blocking
 /// error dialogs, one implementation.
-fn show_import_error(kind: ImportKind, message: &str) {
-    let media = match kind {
-        ImportKind::Video => "video",
-        ImportKind::Image => "image",
-    };
-    tracing::error!("failed to import {media}: {message}");
+fn show_import_error(message: &str) {
+    tracing::error!("failed to import video: {message}");
     // A blocking native dialog would hang a headless test run.
     if cfg!(test) {
         return;
     }
-    show_error_dialog(match kind {
-        ImportKind::Video => tr::import::video_failed(message),
-        ImportKind::Image => tr::import::image_failed(message),
-    });
+    show_error_dialog(tr::import::video_failed(message));
 }
 
 pub(crate) fn show_error_dialog(description: String) {
@@ -512,19 +365,14 @@ pub(crate) fn show_error_dialog(description: String) {
 /// the drain never has to merge.
 struct ProgressSink<'a> {
     tx: &'a flume::Sender<ImportProgress>,
-    kind: ImportKind,
     project_path: &'a Path,
-    pretty_name: &'a str,
 }
 
 impl ProgressSink<'_> {
-    fn send(&self, stage: ImportStage, progress: f64, message: &str) {
+    fn send(&self, stage: ImportStage, message: &str) {
         let _ = self.tx.send(ImportProgress {
-            kind: self.kind,
             project_path: self.project_path.to_path_buf(),
-            pretty_name: self.pretty_name.to_string(),
             stage,
-            progress,
             message: message.to_string(),
         });
     }
@@ -542,28 +390,23 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
         Err(error) => {
             ProgressSink {
                 tx,
-                kind: ImportKind::Video,
                 project_path: &recordings_dir.join(format!("{sanitized_name}.cap")),
-                pretty_name: &project_name,
             }
-            .send(ImportStage::Failed, 0.0, &error);
+            .send(ImportStage::Failed, &error);
             return;
         }
     };
     let sink = ProgressSink {
         tx,
-        kind: ImportKind::Video,
         project_path: &project_path,
-        pretty_name: &project_name,
     };
 
-    sink.send(ImportStage::Probing, 0.0, tr::import::progress::analyzing());
+    sink.send(ImportStage::Probing, tr::import::progress::analyzing());
     match probe_video_can_decode(source_path) {
         Ok(true) => {}
         Ok(false) => {
             sink.send(
                 ImportStage::Failed,
-                0.0,
                 "Video format not supported or file is corrupted",
             );
             return;
@@ -571,7 +414,6 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
         Err(error) => {
             sink.send(
                 ImportStage::Failed,
-                0.0,
                 &format!("Cannot decode video: {error}"),
             );
             return;
@@ -585,7 +427,6 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
     if let Err(error) = std::fs::create_dir_all(&segment_dir) {
         sink.send(
             ImportStage::Failed,
-            0.0,
             &format!("Failed to create project directory: {error}"),
         );
         return;
@@ -607,17 +448,12 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
     {
         sink.send(
             ImportStage::Failed,
-            0.0,
             &format!("Failed to save initial metadata: {error:?}"),
         );
         return;
     }
 
-    sink.send(
-        ImportStage::Converting,
-        0.0,
-        tr::import::progress::starting(),
-    );
+    sink.send(ImportStage::Converting, tr::import::progress::starting());
     let result = import_video(
         source_path,
         &output_video_path,
@@ -626,7 +462,6 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
         &|progress| {
             sink.send(
                 ImportStage::Converting,
-                progress,
                 &tr::import::progress::converting((progress * 100.0) as u32),
             );
         },
@@ -658,16 +493,12 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
                     tracing::warn!("could not mark the import failed: {save_error:?}");
                 }
             }
-            sink.send(ImportStage::Failed, 0.0, &error);
+            sink.send(ImportStage::Failed, &error);
             return;
         }
     };
 
-    sink.send(
-        ImportStage::Finalizing,
-        0.95,
-        tr::import::progress::metadata(),
-    );
+    sink.send(ImportStage::Finalizing, tr::import::progress::metadata());
 
     // `import.rs:1490-1504`: an Opus file this small is headers with no
     // samples, so the meta must not point playback at it.
@@ -688,7 +519,6 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
     {
         sink.send(
             ImportStage::Failed,
-            0.0,
             &format!("Failed to save metadata: {error:?}"),
         );
         return;
@@ -701,165 +531,8 @@ fn run_video_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
         tracing::warn!("could not write the imported video's thumbnail: {error}");
     }
 
-    sink.send(ImportStage::Complete, 1.0, tr::import::progress::complete());
+    sink.send(ImportStage::Complete, tr::import::progress::complete());
     tracing::info!(path = %project_path.display(), "video import complete");
-    crate::automation::video_imported(project_path.clone());
-}
-
-/// `start_image_import` (`import.rs:1899-2017`).
-fn run_image_import(source_path: &Path, tx: &flume::Sender<ImportProgress>) {
-    let screenshots_dir = crate::library::screenshots_dir();
-    let project_name = generate_project_name(source_path, "Imported Image");
-    // `import.rs:1947-1948`: `:` becomes `.` the way recording bundles spell
-    // timestamps, then the reserved characters go.
-    let bundle_name = format!("{}.cap", sanitize_filename(&project_name.replace(':', ".")));
-
-    let placeholder_path = screenshots_dir.join(&bundle_name);
-    let early = ProgressSink {
-        tx,
-        kind: ImportKind::Image,
-        project_path: &placeholder_path,
-        pretty_name: &project_name,
-    };
-
-    if !source_path.is_file() {
-        early.send(ImportStage::Failed, 0.0, "Image file does not exist");
-        return;
-    }
-    if let Err(error) = std::fs::create_dir_all(&screenshots_dir) {
-        early.send(
-            ImportStage::Failed,
-            0.0,
-            &format!("Failed to create screenshots directory: {error}"),
-        );
-        return;
-    }
-
-    let project_path = match cap_utils::ensure_unique_filename(&bundle_name, &screenshots_dir) {
-        Ok(name) => screenshots_dir.join(name),
-        Err(error) => {
-            early.send(ImportStage::Failed, 0.0, &error);
-            return;
-        }
-    };
-    let sink = ProgressSink {
-        tx,
-        kind: ImportKind::Image,
-        project_path: &project_path,
-        pretty_name: &project_name,
-    };
-
-    sink.send(ImportStage::Probing, 0.0, tr::import::progress::image());
-
-    let (width, height, rgba) = match decode_image_rgba(source_path) {
-        Ok(decoded) => decoded,
-        Err(error) => {
-            sink.send(ImportStage::Failed, 0.0, &error);
-            return;
-        }
-    };
-
-    if let Err(error) = write_screenshot_files(&project_path, &project_name, width, height, &rgba) {
-        sink.send(ImportStage::Failed, 0.0, &error);
-        return;
-    }
-
-    sink.send(ImportStage::Complete, 1.0, tr::import::progress::complete());
-    tracing::info!(path = %project_path.display(), "image import complete");
-}
-
-pub(crate) fn write_image_bundle(
-    source_path: &Path,
-    image: image::RgbaImage,
-) -> Result<PathBuf, String> {
-    let screenshots_dir = crate::library::screenshots_dir();
-    let project_name = generate_project_name(source_path, "Imported Image");
-    let bundle_name = format!("{}.cap", sanitize_filename(&project_name.replace(':', ".")));
-    std::fs::create_dir_all(&screenshots_dir)
-        .map_err(|error| format!("Failed to create screenshots directory: {error}"))?;
-    // Two opens of same-named files can pick the same free name at once; the
-    // folder is claimed with an exclusive create so each writes, and on
-    // failure removes, only its own.
-    let mut claimed = None;
-    for _ in 0..16 {
-        let candidate = screenshots_dir.join(cap_utils::ensure_unique_filename(
-            &bundle_name,
-            &screenshots_dir,
-        )?);
-        match std::fs::create_dir(&candidate) {
-            Ok(()) => {
-                claimed = Some(candidate);
-                break;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => {
-                return Err(format!(
-                    "Failed to create screenshot project directory: {error}"
-                ));
-            }
-        }
-    }
-    let project_path =
-        claimed.ok_or_else(|| "Failed to find a free name for the screenshot".to_string())?;
-    let (width, height) = image.dimensions();
-    let written =
-        write_screenshot_files(&project_path, &project_name, width, height, image.as_raw());
-    if let Err(error) = written {
-        let _ = std::fs::remove_dir_all(&project_path);
-        return Err(error);
-    }
-    tracing::info!(path = %project_path.display(), "image opened into the library");
-    Ok(project_path)
-}
-
-fn write_screenshot_files(
-    project_path: &Path,
-    project_name: &str,
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-) -> Result<(), String> {
-    if let Err(error) = std::fs::create_dir_all(project_path) {
-        return Err(format!(
-            "Failed to create screenshot project directory: {error}"
-        ));
-    }
-
-    let image_path = project_path.join("original.png");
-    write_png(&image_path, width, height, rgba)?;
-
-    // The bundle shape `list_screenshots` scans for: a `.cap` directory whose
-    // meta parses, holding a PNG (`import.rs:1981-2009`).
-    let meta = RecordingMeta {
-        platform: Some(Platform::default()),
-        project_path: project_path.to_path_buf(),
-        pretty_name: project_name.to_string(),
-        sharing: None,
-        inner: RecordingMetaInner::Studio(Box::new(StudioRecordingMeta::SingleSegment {
-            segment: SingleSegment {
-                display: VideoMeta {
-                    path: "original.png".into(),
-                    fps: 0,
-                    start_time: Some(0.0),
-                    device_id: None,
-                },
-                camera: None,
-                audio: None,
-                cursor: None,
-            },
-        })),
-        upload: None,
-    };
-    if let Err(error) = meta.save_for_project() {
-        return Err(format!("Failed to save screenshot metadata: {error:?}"));
-    }
-    let mut config = ProjectConfiguration::default();
-    crate::screenshot_canvas::background::open_unstyled_as_none(&mut config);
-    if let Err(error) = config.write(project_path) {
-        return Err(format!("Failed to save screenshot project config: {error}"));
-    }
-
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -3011,139 +2684,6 @@ impl OpusOutput {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Image decode + PNG encode
-// ---------------------------------------------------------------------------
-
-fn check_image_dimensions(width: u32, height: u32) -> Result<(), String> {
-    if width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION {
-        return Err(format!("Image dimensions exceed maximum: {width}x{height}"));
-    }
-    if width
-        .checked_mul(height)
-        .and_then(|pixels| pixels.checked_mul(4))
-        .is_none()
-    {
-        return Err(format!("Image dimensions overflow: {width}x{height}"));
-    }
-    Ok(())
-}
-
-/// `start_image_import`'s decode (`import.rs:1908-1933`), with an ffmpeg
-/// fallback: this workspace's `image` build only carries png/jpeg/webp
-/// (Cargo.toml pins the features), so gif/bmp/tiff decode through the same
-/// ffmpeg stack the video path uses.
-fn decode_image_rgba(source_path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
-    match decode_image_with_image_crate(source_path) {
-        Ok(decoded) => Ok(decoded),
-        Err(image_error) => decode_image_with_ffmpeg(source_path)
-            .map_err(|ffmpeg_error| format!("{image_error} ({ffmpeg_error})")),
-    }
-}
-
-fn decode_image_with_image_crate(source_path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
-    let image = cap_gpui_kernels::codec::decode_image_file(source_path)?;
-
-    let (width, height) = (image.width(), image.height());
-    check_image_dimensions(width, height)?;
-    Ok((width, height, image.to_rgba8().into_raw()))
-}
-
-fn decode_image_with_ffmpeg(source_path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
-    let mut input =
-        avformat::input(source_path).map_err(|e| format!("Failed to open image: {e}"))?;
-    let stream_index = input
-        .streams()
-        .best(ffmpeg::media::Type::Video)
-        .ok_or("Failed to decode image: no image stream")?
-        .index();
-    let mut decoder = avcodec::Context::from_parameters(
-        input
-            .stream(stream_index)
-            .ok_or("Failed to decode image: no image stream")?
-            .parameters(),
-    )
-    .map_err(|e| format!("Failed to decode image: {e}"))?
-    .decoder()
-    .video()
-    .map_err(|e| format!("Failed to decode image: {e}"))?;
-
-    let mut frame = ffmpeg::frame::Video::empty();
-    let mut decoded = false;
-    for (stream, packet) in input.packets() {
-        if stream.index() != stream_index {
-            continue;
-        }
-        if decoder.send_packet(&packet).is_err() {
-            continue;
-        }
-        if decoder.receive_frame(&mut frame).is_ok() {
-            decoded = true;
-            break;
-        }
-    }
-    if !decoded {
-        decoder
-            .send_eof()
-            .map_err(|e| format!("Failed to decode image: {e}"))?;
-        decoded = decoder.receive_frame(&mut frame).is_ok();
-    }
-    if !decoded {
-        return Err("Failed to decode image".to_string());
-    }
-
-    let (width, height) = (frame.width(), frame.height());
-    check_image_dimensions(width, height)?;
-
-    let mut scaler = ffmpeg::software::scaling::Context::get(
-        frame.format(),
-        width,
-        height,
-        avformat::Pixel::RGBA,
-        width,
-        height,
-        ffmpeg::software::scaling::Flags::BILINEAR,
-    )
-    .map_err(|e| format!("Failed to decode image: {e}"))?;
-    let mut rgba_frame = ffmpeg::frame::Video::empty();
-    scaler
-        .run(&frame, &mut rgba_frame)
-        .map_err(|e| format!("Failed to decode image: {e}"))?;
-
-    // Row by row: the scaler pads rows to its own stride, the buffer is tight
-    // (the `create_screenshot` copy, `library.rs:779-787`).
-    let width_usize = width as usize;
-    let height_usize = height as usize;
-    let src_stride = rgba_frame.stride(0);
-    let row_bytes = width_usize * 4;
-    let buffer = cap_gpui_kernels::frame::copy_rows(
-        rgba_frame.data(0),
-        row_bytes,
-        src_stride,
-        height_usize,
-        false,
-    )
-    .ok_or_else(|| "Failed to decode image".to_string())?;
-
-    Ok((width, height, buffer))
-}
-
-/// The PNG write (`import.rs:1960-1977`).
-fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
-    let file = std::fs::File::create(path)
-        .map_err(|e| format!("Failed to create imported image file: {e}"))?;
-    cap_gpui_kernels::codec::write_png_file(
-        file,
-        rgba,
-        width,
-        height,
-        image::ColorType::Rgba8.into(),
-        image::codecs::png::CompressionType::Default,
-        image::codecs::png::FilterType::Adaptive,
-    )
-    .map_err(|e| format!("Failed to encode imported image: {e}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3154,7 +2694,7 @@ mod tests {
         let root = temp_dir("cancel-conversion");
         let source = root.join("source.mp4");
         let source_bytes =
-            include_bytes!("../../media-server/src/__tests__/fixtures/test-with-audio.mp4");
+            include_bytes!("../tests/fixtures/test-with-audio.mp4");
         std::fs::write(&source, source_bytes).unwrap();
         std::fs::write(root.join("recording-meta.json"), b"{}").unwrap();
         let cancelled = AtomicBool::new(false);
@@ -3199,7 +2739,7 @@ mod tests {
         let source = root.join("source.mp4");
         std::fs::write(
             &source,
-            include_bytes!("../../media-server/src/__tests__/fixtures/test-with-audio.mp4"),
+            include_bytes!("../tests/fixtures/test-with-audio.mp4"),
         )
         .unwrap();
         std::fs::write(root.join("recording-meta.json"), b"{}").unwrap();
@@ -3277,8 +2817,8 @@ mod tests {
         assert_eq!(ACTIVE_IMPORT_WORKERS.load(Ordering::Acquire), baseline);
     }
 
-    /// A worker that panics never sends Complete or Failed, so its import has
-    /// to leave the list anyway or `imports_in_flight` stays true for good.
+    /// A worker that panics never sends Complete or Failed, and still leaves
+    /// no import in flight.
     #[cfg(target_os = "linux")]
     #[gpui::test]
     fn a_panicking_import_worker_leaves_no_import_in_flight(cx: &mut gpui::TestAppContext) {
@@ -3289,11 +2829,8 @@ mod tests {
         cx.update(|cx| {
             spawn_import(cx, move |tx| {
                 let _ = tx.send(ImportProgress {
-                    kind: ImportKind::Video,
                     project_path,
-                    pretty_name: "Imported Video".to_string(),
                     stage: ImportStage::Converting,
-                    progress: 0.5,
                     message: String::new(),
                 });
                 panic!("import worker panicked mid-conversion");
@@ -3306,11 +2843,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         cx.run_until_parked();
-
-        cx.update(|cx| {
-            assert!(imports_snapshot(cx).is_empty());
-            assert!(!imports_in_flight(cx));
-        });
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -3318,20 +2850,14 @@ mod tests {
     fn extension_filters_are_case_insensitive_and_file_gated() {
         let dir = temp_dir("extensions");
         let video = dir.join("clip.MP4");
-        let image = dir.join("photo.JPEG");
         let other = dir.join("notes.txt");
         let misnamed_dir = dir.join("folder.mp4");
         std::fs::write(&video, b"v").unwrap();
-        std::fs::write(&image, b"i").unwrap();
         std::fs::write(&other, b"t").unwrap();
         std::fs::create_dir_all(&misnamed_dir).unwrap();
 
         assert!(is_supported_video_import_path(&video));
-        assert!(!is_supported_image_import_path(&video));
-        assert!(is_supported_image_import_path(&image));
-        assert!(!is_supported_video_import_path(&image));
         assert!(!is_supported_video_import_path(&other));
-        assert!(!is_supported_image_import_path(&other));
         assert!(
             !is_supported_video_import_path(&misnamed_dir),
             "a directory named like a video is not importable"
@@ -3863,7 +3389,7 @@ mod tests {
         let source = root.join("source.mp4");
         std::fs::write(
             &source,
-            include_bytes!("../../media-server/src/__tests__/fixtures/test-with-audio.mp4"),
+            include_bytes!("../tests/fixtures/test-with-audio.mp4"),
         )
         .unwrap();
         std::fs::write(root.join("recording-meta.json"), b"{}").unwrap();
@@ -3882,6 +3408,79 @@ mod tests {
         assert!((duration - 1.0).abs() < 0.01, "{duration}");
         let audio_seconds = decoded_audio_seconds(&audio);
         assert!((0.9..=1.1).contains(&audio_seconds), "{audio_seconds}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn overlay_project(tag: &str, fixture: &[u8]) -> (PathBuf, PathBuf) {
+        let root = temp_dir(tag);
+        let source = root.join("clip.mp4");
+        std::fs::write(&source, fixture).unwrap();
+        std::fs::write(root.join("recording-meta.json"), b"{}").unwrap();
+        (root, source)
+    }
+
+    #[test]
+    fn overlay_video_import_writes_a_project_relative_asset_with_its_audio() {
+        ffmpeg::init().unwrap();
+        let (root, source) = overlay_project(
+            "overlay-with-audio",
+            include_bytes!("../tests/fixtures/test-with-audio.mp4"),
+        );
+        let imported =
+            transcode_overlay_video(&source, &root, &AtomicBool::new(false), &|_| {}).unwrap();
+        assert!(imported.path.starts_with("content/videos/"));
+        assert!(imported.path.ends_with("/display.mp4"));
+        assert!(root.join(&imported.path).is_file());
+        let audio = imported.audio_path.clone().unwrap();
+        assert!(audio.starts_with("content/videos/"));
+        assert!(root.join(&audio).is_file());
+        assert_eq!(imported.name, "clip");
+        assert_eq!(imported.fps, 25);
+        assert!((imported.duration - 1.0).abs() < 0.05, "{}", imported.duration);
+        assert!(imported.width > 0 && imported.height > 0);
+        assert!(source.is_file());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn overlay_video_import_without_audio_has_no_audio_path() {
+        ffmpeg::init().unwrap();
+        let (root, source) = overlay_project(
+            "overlay-no-audio",
+            include_bytes!("../tests/fixtures/test-no-audio.mp4"),
+        );
+        let imported =
+            transcode_overlay_video(&source, &root, &AtomicBool::new(false), &|_| {}).unwrap();
+        assert!(imported.audio_path.is_none());
+        assert!(root.join(&imported.path).is_file());
+        assert!(imported.duration > 0.0);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_or_cancelled_overlay_video_imports_leave_no_staging_directory() {
+        ffmpeg::init().unwrap();
+        let (root, source) = overlay_project("overlay-fails", b"not a video");
+        assert!(transcode_overlay_video(&source, &root, &AtomicBool::new(false), &|_| {}).is_err());
+        let videos = root.join("content/videos");
+        assert_eq!(std::fs::read_dir(&videos).unwrap().count(), 0);
+
+        let source = root.join("good.mp4");
+        std::fs::write(
+            &source,
+            include_bytes!("../tests/fixtures/test-with-audio.mp4"),
+        )
+        .unwrap();
+        let cancelled = AtomicBool::new(false);
+        let result = transcode_overlay_video(&source, &root, &cancelled, &|_| {
+            cancelled.store(true, Ordering::Release)
+        });
+        assert!(result.unwrap_err().contains(IMPORT_CANCELLED));
+        assert_eq!(std::fs::read_dir(&videos).unwrap().count(), 0);
+
+        let mov = root.join("clip.txt");
+        std::fs::write(&mov, b"text").unwrap();
+        assert!(transcode_overlay_video(&mov, &root, &AtomicBool::new(false), &|_| {}).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -4823,7 +4422,7 @@ mod tests {
         let audio_source = root.join("audio-source.mp4");
         std::fs::write(
             &audio_source,
-            include_bytes!("../../media-server/src/__tests__/fixtures/test-with-audio.mp4"),
+            include_bytes!("../tests/fixtures/test-with-audio.mp4"),
         )
         .unwrap();
         let source = root.join("source.mp4");
@@ -4926,6 +4525,114 @@ mod tests {
     }
 }
 
+fn random_asset_id(seed: &Path) -> String {
+    use std::hash::BuildHasher;
+    let mut bytes = [0u8; 16];
+    for chunk in bytes.chunks_exact_mut(8) {
+        chunk.copy_from_slice(
+            &std::collections::hash_map::RandomState::new()
+                .hash_one(seed)
+                .to_be_bytes(),
+        );
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
+#[derive(Debug)]
+pub(crate) struct ImportedEditorVideo {
+    pub path: String,
+    pub audio_path: Option<String>,
+    pub name: String,
+    pub fps: u32,
+    pub duration: f64,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub(crate) fn transcode_overlay_video(
+    source: &Path,
+    project_path: &Path,
+    cancelled: &AtomicBool,
+    report_converting: &dyn Fn(f64),
+) -> Result<ImportedEditorVideo, String> {
+    check_editor_import_cancelled(project_path, Some(cancelled))?;
+    if !project_path.is_dir()
+        || !source.is_file()
+        || !has_supported_extension(source, VIDEO_IMPORT_EXTENSIONS)
+    {
+        return Err("Choose an MP4, MOV, AVI, MKV, WebM, WMV, M4V or FLV video file".into());
+    }
+    let relative = format!("content/videos/{}", random_asset_id(source));
+    let directory = project_path.join(&relative);
+    std::fs::create_dir_all(project_path.join("content/videos"))
+        .and_then(|()| std::fs::create_dir(&directory))
+        .map_err(|error| error.to_string())?;
+    let mut staging = crate::editor_clips::PendingImportDirectory {
+        path: directory.clone(),
+        retain: false,
+    };
+    let display = directory.join("display.mp4");
+    let audio = directory.join("audio.ogg");
+    let (fps, sample_rate) = transcode_video(
+        source,
+        &display,
+        Some(&audio),
+        project_path,
+        report_converting,
+        Some(cancelled),
+    )?;
+    check_editor_import_cancelled(project_path, Some(cancelled))?;
+    let duration = crate::editor_clips::get_video_duration_secs(&display)?;
+    if !duration.is_finite() || duration <= 0.0 {
+        return Err(format!(
+            "Could not determine video duration: {}",
+            display.display()
+        ));
+    }
+    let (width, height) = video_dimensions(&display)?;
+    staging.retain = true;
+    Ok(ImportedEditorVideo {
+        path: format!("{relative}/display.mp4"),
+        audio_path: sample_rate
+            .filter(|_| audio.is_file())
+            .map(|_| format!("{relative}/audio.ogg")),
+        name: source
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or("Video")
+            .to_string(),
+        fps,
+        duration,
+        width,
+        height,
+    })
+}
+
+fn video_dimensions(path: &Path) -> Result<(u32, u32), String> {
+    let input = avformat::input(path).map_err(|error| error.to_string())?;
+    let stream = input
+        .streams()
+        .best(ffmpeg::media::Type::Video)
+        .ok_or("No video stream found in file")?;
+    let decoder = avcodec::Context::from_parameters(stream.parameters())
+        .and_then(|context| context.decoder().video())
+        .map_err(|error| format!("Failed to create decoder: {error}"))?;
+    if decoder.width() == 0 || decoder.height() == 0 {
+        return Err("The video has no picture size".into());
+    }
+    Ok((decoder.width(), decoder.height()))
+}
+
 pub(crate) struct ImportedEditorImage {
     pub path: String,
     pub name: String,
@@ -4937,10 +4644,7 @@ pub(crate) fn import_editor_image(
     project_path: &Path,
     source: &Path,
 ) -> Result<ImportedEditorImage, String> {
-    use std::{
-        hash::BuildHasher,
-        io::{Read, Write},
-    };
+    use std::io::{Read, Write};
     const MAX_BYTES: u64 = 64 * 1024 * 1024;
     if !project_path.is_dir() || !has_supported_extension(source, OVERLAY_IMAGE_EXTENSIONS) {
         return Err("Choose a PNG, JPEG, WebP, GIF or BMP image for this project".into());
@@ -4958,25 +4662,7 @@ pub(crate) fn import_editor_image(
         return Err("Image files must be 64 MiB or smaller".into());
     }
     let (extension, width, height) = cap_gpui_kernels::codec::inspect_overlay_image(&encoded)?;
-    let mut bytes = [0u8; 16];
-    for chunk in bytes.chunks_exact_mut(8) {
-        chunk.copy_from_slice(
-            &std::collections::hash_map::RandomState::new()
-                .hash_one(source)
-                .to_be_bytes(),
-        );
-    }
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    let id = format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    );
+    let id = random_asset_id(source);
     let relative = format!("content/images/{id}.{extension}");
     let destination = project_path.join(&relative);
     std::fs::create_dir_all(project_path.join("content/images"))

@@ -102,10 +102,6 @@ fn with_model<T>(run: impl FnOnce(&mut Model) -> Result<T, String>) -> Result<T,
     }
 }
 
-pub(super) fn preload() -> Result<(), String> {
-    with_model(|_| Ok(()))
-}
-
 pub(super) fn release() {
     CONTEXT
         .lock()
@@ -212,24 +208,6 @@ fn decode(
         start: 0.0,
         end: samples.len() as f32 / 16_000.0,
     }])
-}
-
-pub(super) fn review(samples: &[f32], language: &str) -> Option<Vec<CaptionWord>> {
-    let mut cached = CONTEXT.try_lock().ok()?;
-    let model = cached.as_mut()?.as_mut().ok()?;
-    let hint = (language != "auto").then_some(language);
-    let transcript = model.transcribe(samples, hint).ok()?;
-    Some(
-        transcript
-            .words
-            .into_iter()
-            .map(|word| CaptionWord {
-                text: word.text,
-                start: word.start,
-                end: word.end,
-            })
-            .collect(),
-    )
 }
 
 pub(super) fn process(
@@ -511,87 +489,5 @@ mod tests {
         fs::remove_file(dir.path().join("vocab.json")).unwrap();
         assert!(!installed(dir.path()));
         assert_eq!(FILES.iter().map(|x| x.1).sum::<u64>(), 485_747_810);
-    }
-
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    #[tokio::test]
-    #[ignore = "Requires an empty temporary HOME, a Parakeet installation there and a 486 MB download"]
-    async fn nano_download_caption_and_parakeet_recovery() {
-        use crate::transcription::{
-            begin_download, model_available, preload_live_model, release_live_models,
-            run_model_delete, run_model_download, transcribe_samples_blocking, ui_snapshot,
-        };
-        use std::io::Write;
-
-        assert!(supports_nano());
-        let path = model_path(NANO_MODEL);
-        let home = std::env::var_os("CAP_NANO_TEST_HOME").unwrap();
-        assert!(path.starts_with(&home) && !path.exists());
-        assert!(model_available("best"));
-        let settings = cap_meetings::settings::MeetingSettings::default();
-        let selected = || crate::meetings::installed_notes_model(&settings, model_available);
-        assert_eq!(selected(), Some("best"));
-        assert!(begin_download(NANO_MODEL));
-        run_model_download(NANO_MODEL.to_string()).await;
-        let snapshot = ui_snapshot(Path::new(""));
-        assert!(
-            snapshot.downloaded.contains(NANO_MODEL),
-            "{:?}",
-            snapshot.download.map(|d| d.message)
-        );
-        assert_eq!(selected(), Some(NANO_MODEL));
-        assert!(path.join("NOTICE.txt").is_file());
-        assert!(path.join("LICENSE-Apache-2.0.txt").is_file());
-        let dir = tempfile::tempdir().unwrap();
-        let clip = dir.path().join("clip.ogg");
-        fs::write(
-            &clip,
-            include_bytes!("../../tests/data/transcription/audio/splice-00-af_heart.ogg"),
-        )
-        .unwrap();
-        let samples = super::super::fixture_tests::clip_samples(&clip);
-        preload_live_model(NANO_MODEL, "auto");
-        assert!(CONTEXT.lock().unwrap().as_ref().is_some_and(Result::is_ok));
-        let words = transcribe_samples_blocking(NANO_MODEL, "auto", &samples, &[]).unwrap();
-        assert!(words.len() >= 5);
-        assert!(words.iter().all(|word| word.end > word.start));
-        eprintln!("Nano returned {} timed words", words.len());
-        assert!(
-            transcribe_samples_blocking(NANO_MODEL, "auto", &[0.0; 16_000], &[])
-                .unwrap()
-                .is_empty()
-        );
-        release_live_models();
-        assert!(CONTEXT.lock().unwrap().is_none());
-        fs::OpenOptions::new()
-            .write(true)
-            .open(path.join("index.json"))
-            .unwrap()
-            .write_all(b"X")
-            .unwrap();
-        let recovered = transcribe_samples_blocking(NANO_MODEL, "en", &samples, &[]).unwrap();
-        super::super::refresh_downloaded_models();
-        assert!(!ui_snapshot(Path::new("")).downloaded.contains(NANO_MODEL));
-        assert!(!model_available(NANO_MODEL));
-        assert_eq!(selected(), Some("best"));
-        let parakeet = transcribe_samples_blocking("best", "en", &samples, &[]).unwrap();
-        assert!(recovered.len() >= 5);
-        assert_eq!(
-            super::super::caption_text_from_words(&recovered),
-            super::super::caption_text_from_words(&parakeet)
-        );
-        eprintln!(
-            "After corruption, Parakeet recovered {} words",
-            recovered.len()
-        );
-        release_live_models();
-        assert!(begin_download(NANO_MODEL));
-        run_model_download(NANO_MODEL.to_string()).await;
-        assert_eq!(selected(), Some(NANO_MODEL));
-        preload().unwrap();
-        release_live_models();
-        run_model_delete(NANO_MODEL);
-        assert!(!path.exists());
-        assert_eq!(selected(), Some("best"));
     }
 }

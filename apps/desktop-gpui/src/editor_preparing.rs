@@ -877,21 +877,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn close_before_admission_joins_even_when_first_waiter_is_dropped() {
-        let (_publisher, finalization) = StudioFinalization::channel("test.cap".into(), 7);
-        let (consumer, joined, _frames) = spawn(
-            finalization,
-            XY::new(320, 240),
-            Arc::new(cap_editor::AudioOutput::new_headless(Box::new(|_, _| {}))),
-            &tokio::runtime::Handle::current(),
-        );
-        let retained = joined.clone();
-        drop(joined);
-        drop(consumer);
-        retained.wait().await.unwrap();
-    }
-
-    #[tokio::test]
     async fn panicked_cleanup_task_never_allows_ordinary_loading() {
         let runtime = tokio::runtime::Handle::current();
         let joined =
@@ -952,35 +937,6 @@ mod tests {
         assert!(!presentation.apply(1, Default::default(), Default::default()));
         assert_eq!(progress_sequence(u64::MAX - 2).unwrap(), u64::MAX);
         assert!(progress_sequence(u64::MAX - 1).is_err());
-    }
-
-    #[tokio::test]
-    async fn queued_commands_are_bounded_and_close_joins_without_admission() {
-        let (_publisher, finalization) = StudioFinalization::channel("test.cap".into(), 9);
-        let (consumer, joined, _frames) = spawn(
-            finalization,
-            XY::new(320, 240),
-            Arc::new(cap_editor::AudioOutput::new_headless(Box::new(|_, _| {}))),
-            &tokio::runtime::Handle::current(),
-        );
-        assert!(!consumer.command(PreparingCommand {
-            seek: Some(0.0),
-            playing: Some(true)
-        }));
-        let control = consumer.control.clone();
-        let permits = (0..8)
-            .map(|_| control.commands.try_reserve().unwrap())
-            .collect::<Vec<_>>();
-        assert!(control.commands.try_reserve().is_err());
-        drop(consumer);
-        tokio::time::timeout(std::time::Duration::from_secs(1), joined.wait())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(*control.cancelled.borrow());
-        assert!(control.discarded.load(Ordering::Acquire));
-        assert!(control.commands.is_closed());
-        drop(permits);
     }
 
     #[test]

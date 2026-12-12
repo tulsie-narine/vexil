@@ -367,6 +367,7 @@ async fn load_recording(
                     hide_cursor: None,
                     voice_eq: None,
                     volume: None,
+                    auto_gain_db: None,
                 }]
             }
             StudioRecordingMeta::MultipleSegments { inner } => inner
@@ -389,6 +390,7 @@ async fn load_recording(
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     })
                 })
                 .collect(),
@@ -402,6 +404,7 @@ async fn load_recording(
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),

@@ -5,7 +5,7 @@
 # gpui's tree does not want.
 [workspace]
 resolver = "2"
-members = [".", "kernels", "i18n-build", "glass", "notes", "notes-ui", "calendar", "meetings", "meeting-platform", "diarize", "nano-metal"]
+members = [".", "kernels", "i18n-build", "glass", "nano-metal"]
 
 [package]
 name = "cap-desktop-gpui"
@@ -19,10 +19,6 @@ publish = false
 name = "cap-gpui"
 path = "src/main.rs"
 
-[[example]]
-name = "studio-finalization-benchmark"
-path = "../../crates/recording/examples/studio-finalization-benchmark.rs"
-
 [dependencies]
 memmap2 = "0.9"
 cap-audio = { path = "../../crates/audio" }
@@ -30,13 +26,6 @@ cap-nano-metal = { path = "nano-metal" }
 cap-cli-install = { path = "../../crates/cli-install" }
 cap-gpui-kernels = { path = "kernels" }
 cap-glass = { path = "glass" }
-cap-meetings = { path = "meetings" }
-cap-meeting-platform = { path = "meeting-platform" }
-cap-calendar = { path = "calendar" }
-cap-diarize = { path = "diarize" }
-cap-notes = { path = "notes" }
-cap-notes-ui = { path = "notes-ui" }
-iana-time-zone = "0.1"
 # gpui — the wingleeio/zed fork Comet ships. The pinned rev carries f596cde
 # ("destination alpha on transparent windows: Porter-Duff OVER, not additive"),
 # which our transparent rounded main-window shell depends on.
@@ -66,7 +55,6 @@ cap-enc-ffmpeg = { path = "../../crates/enc-ffmpeg" }
 cap-timestamp = { path = "../../crates/timestamp" }
 cap-utils = { path = "../../crates/utils" }
 cap-project = { path = "../../crates/project" }
-cap-automation = { path = "../../crates/automation" }
 # The cursor style picker draws the same SVG assets the renderer composites.
 # gpui's `svg()` keeps only a glyph's alpha, so the two-tone cursor art has to
 # be rasterised instead: `resvg` at the pin cap-rendering already builds, into
@@ -104,7 +92,6 @@ cap-export = { path = "../../crates/export" }
 # workspace pins, and cap-recording already builds it, so this is an import,
 # not an extra dependency tree.
 ffmpeg = { package = "ffmpeg-next", git = "https://github.com/CapSoftware/rust-ffmpeg", rev = "49db1fede112" }
-notify-rust = "4.18"
 # Camera preview frames and Recents thumbnails both become gpui `RenderImage`s,
 # and the frame container type must match gpui's image crate version exactly
 # (`image = "0.25.1"` in the zed fork's workspace) or `Frame` would be two
@@ -134,7 +121,6 @@ tokio = { version = "1", features = ["rt", "sync", "time"] }
 # The crate 0.6.0's global-shortcut plugin wrapped, at the same pin: stored
 # bindings are W3C `KeyboardEvent.code` strings and this owns the platform
 # mapping (Carbon RegisterEventHotKey on macOS).
-global-hotkey = "0.7.0"
 # cap-recording's actor system; version must match its `kameo = "0.17.2"`.
 kameo = "0.17.2"
 flume = "0.11.0"
@@ -156,7 +142,6 @@ tempfile = "3"
 trash = "=5.2.9"
 semver = "1"
 base64 = "0.22"
-minisign-verify = "0.2.4"
 rfd = { version = "0.15", default-features = false, features = [
     "xdg-portal",
     "tokio",
@@ -250,7 +235,6 @@ windows = { version = "0.60", features = [
 ] }
 raw-window-handle = "0.6"
 scap-cpal = { path = "../../crates/scap-cpal" }
-tray-icon = { version = "0.21.1", default-features = false }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
@@ -307,7 +291,6 @@ x11rb = { version = "0.13", features = ["shape", "xfixes", "xtest"] }
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # QR codes in Capture Text where the system recogniser reads text only
 # (`src/text_capture/qr.rs`). Pure Rust, no image-crate dependency.
-rqrr = { version = "0.9", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dev-dependencies]
 # Generates the QR fixtures for the decoder's tests.
@@ -349,9 +332,6 @@ objc2-foundation = { version = "0.3.2", features = [
     "NSString",
     "block2",
 ] }
-# Asks for notification permission when Cap first needs it (a failed automatic
-# start). Already in the tree through gpui_macos, so this adds nothing to the build.
-objc2-user-notifications = "0.3.2"
 block2 = "0.6"
 raw-window-handle = "0.6"
 core-foundation = "0.10"

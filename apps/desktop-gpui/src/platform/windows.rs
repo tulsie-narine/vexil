@@ -5,25 +5,13 @@ use gpui::{ForegroundExecutor, Window, WindowAppearance};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GWL_EXSTYLE, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongPtrW,
-    GetWindowRect, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed,
-    LWA_ALPHA, PostMessageW, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
-    SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync,
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_CLOSE, WM_NCACTIVATE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    DefWindowProcW, GetForegroundWindow, GetWindowRect, IsIconic, IsZoomed, PostMessageW,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, ShowWindowAsync, WM_CLOSE, WM_NCACTIVATE,
 };
 
-use super::{ForcedAppearance, MaterialKind, PanelBehavior};
+use super::ForcedAppearance;
 
-mod capture_exclusion;
-pub mod file_drag;
-mod hidden_frame;
 mod session_end;
-mod url_prompt;
-mod url_scheme;
-
-pub use url_prompt::url_scheme_prompt;
 
 #[derive(Clone, Copy)]
 pub struct NativeWindow(isize);
@@ -72,16 +60,8 @@ fn native_handle(window: &Window) -> Option<isize> {
     Some(handle.hwnd.get())
 }
 
-pub fn window_hwnd(window: &Window) -> Option<isize> {
-    native_handle(window)
-}
-
 pub fn native_window(window: &Window) -> Option<NativeWindow> {
     native_handle(window).map(NativeWindow)
-}
-
-pub fn install_main_window_frame_policy(native: &NativeWindow) -> std::io::Result<()> {
-    hidden_frame::install(native.hwnd())
 }
 
 pub fn install_session_end_handler(
@@ -140,126 +120,6 @@ pub fn apply_window_theme(
 pub fn window_is_dark(_window: &Window) -> Option<bool> {
     None
 }
-
-pub fn debug_titlebar_state(_window: &Window) -> Option<String> {
-    None
-}
-
-pub fn install_window_material(_native: &NativeWindow, _radius: f64) -> Option<MaterialKind> {
-    None
-}
-
-pub fn recording_controls_level() -> isize {
-    1
-}
-
-pub fn target_overlay_level() -> isize {
-    1
-}
-
-pub fn screenshot_picker_level() -> isize {
-    target_overlay_level()
-}
-
-pub fn recording_area_level() -> isize {
-    1
-}
-
-pub fn under_picker_level() -> isize {
-    1
-}
-
-pub fn teleprompter_level() -> isize {
-    1
-}
-
-pub fn set_window_alpha(_native: &NativeWindow, _alpha: f64) -> f64 {
-    1.
-}
-
-/// Whether windows can be left out of screen captures here: Windows 10 2004
-/// (build 19041) and later, on a desktop that is not remote or streamed
-/// (where [`set_window_capture_hidden`] keeps windows visible on purpose).
-pub fn capture_exclusion_available() -> bool {
-    capture_exclusion::exclusion_build_supported()
-        && capture_exclusion::streamed_display_reason().is_none()
-}
-
-/// Whether the window is already left out of screen captures.
-pub fn window_capture_hidden(native: &NativeWindow) -> bool {
-    let mut current = WDA_NONE;
-    let read = unsafe { GetWindowDisplayAffinity(native.hwnd(), &mut current) != 0 };
-    read && current == WDA_EXCLUDEFROMCAPTURE
-}
-
-pub fn set_window_capture_hidden(native: &NativeWindow, hidden: bool) -> usize {
-    let streamed = hidden
-        .then(capture_exclusion::streamed_display_reason)
-        .flatten();
-    if let Some(reason) = &streamed {
-        tracing::debug!(%reason, "keeping window visible on streamed desktop");
-    }
-    let affinity = if hidden && streamed.is_none() {
-        WDA_EXCLUDEFROMCAPTURE
-    } else {
-        WDA_NONE
-    };
-    unsafe {
-        if SetWindowDisplayAffinity(native.hwnd(), affinity) == 0 {
-            return 0;
-        }
-        let mut current = WDA_NONE;
-        if GetWindowDisplayAffinity(native.hwnd(), &mut current) == 0 {
-            return affinity as usize;
-        }
-        current as usize
-    }
-}
-
-/// Let the mouse fall through to whatever is under the window. Windows hit
-/// tests past a window only when it is both layered and transparent; full
-/// opacity keeps a layered window drawn exactly as before. Restyling sends
-/// the window messages, so call it with no gpui borrow held.
-pub fn set_window_click_through(native: &NativeWindow, click_through: bool) -> bool {
-    let hwnd = native.hwnd();
-    let bits = (WS_EX_LAYERED | WS_EX_TRANSPARENT) as isize;
-    unsafe {
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let wanted = if click_through {
-            style | bits
-        } else {
-            style & !bits
-        };
-        if wanted != style {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
-            if click_through {
-                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-            }
-            SetWindowPos(
-                hwnd,
-                std::ptr::null_mut(),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-            );
-        }
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        (style & bits == bits) == click_through
-    }
-}
-
-/// Windows shows and closes these popups without a system fade already.
-pub fn set_window_unanimated(_native: &NativeWindow) {}
-
-pub fn set_draw_cursor() {}
-
-pub fn reset_cursor() {}
-
-pub fn restore_borderless_style(_native: &NativeWindow) {}
-
-pub fn remove_popup_window_chrome(_native: &NativeWindow) {}
 
 fn to_rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
     Rect {
@@ -328,52 +188,12 @@ fn select_physical_display(rect: Rect, displays: &[DisplayGeometry]) -> Option<D
         .copied()
 }
 
-fn select_logical_display(
-    rect: Rect,
-    displays: &[DisplayGeometry],
-    exact: bool,
-) -> Option<DisplayGeometry> {
-    if exact
-        && let Some(display) = displays.iter().find(|display| {
-            let bounds = display.logical;
-            (rect.x - bounds.x).abs() <= 1.
-                && (rect.y - bounds.y).abs() <= 1.
-                && (rect.width - bounds.width).abs() <= 1.
-                && (rect.height - bounds.height).abs() <= 1.
-        })
-    {
-        return Some(*display);
-    }
-    displays
-        .iter()
-        .max_by(|first, second| {
-            intersection_area(rect, first.logical)
-                .total_cmp(&intersection_area(rect, second.logical))
-                .then_with(|| {
-                    center_distance_squared(rect, second.logical)
-                        .total_cmp(&center_distance_squared(rect, first.logical))
-                })
-        })
-        .copied()
-}
-
 fn physical_to_logical(rect: Rect, display: DisplayGeometry) -> Rect {
     let scale_x = display.logical.width / display.physical.width;
     let scale_y = display.logical.height / display.physical.height;
     Rect {
         x: display.logical.x + (rect.x - display.physical.x) * scale_x,
         y: display.logical.y + (rect.y - display.physical.y) * scale_y,
-        width: rect.width * scale_x,
-        height: rect.height * scale_y,
-    }
-}
-
-fn logical_to_physical(rect: Rect, display: DisplayGeometry) -> Rect {
-    let scale_x = display.physical.width / display.logical.width;
-    let scale_y = display.physical.height / display.logical.height;
-    Rect {
-        x: display.physical.x + (rect.x - display.logical.x) * scale_x,
-        y: display.physical.y + (rect.y - display.logical.y) * scale_y,
         width: rect.width * scale_x,
         height: rect.height * scale_y,
     }
@@ -398,47 +218,6 @@ fn window_physical_frame(native: &NativeWindow) -> Option<Rect> {
     }
 }
 
-fn apply_physical_frame(hwnd: HWND, insert_after: HWND, rect: Rect, flags: u32) {
-    if !rect.is_valid() {
-        return;
-    }
-    let x = rect.x.round() as i32;
-    let y = rect.y.round() as i32;
-    let width = rect.width.round() as i32;
-    let height = rect.height.round() as i32;
-    unsafe {
-        SetWindowPos(hwnd, insert_after, x, y, width, height, flags);
-        let mut actual = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        if GetWindowRect(hwnd, &mut actual) != 0
-            && (actual.left != x
-                || actual.top != y
-                || actual.right - actual.left != width
-                || actual.bottom - actual.top != height)
-        {
-            SetWindowPos(hwnd, insert_after, x, y, width, height, flags);
-        }
-    }
-}
-
-fn set_physical_frame(native: &NativeWindow, rect: Rect) {
-    apply_physical_frame(native.hwnd(), HWND_TOP, rect, SWP_NOACTIVATE | SWP_NOZORDER);
-}
-
-pub fn window_frame(native: &NativeWindow) -> (f64, f64, f64, f64) {
-    window_physical_frame(native)
-        .map(|rect| (rect.x, rect.y, rect.width, rect.height))
-        .unwrap_or_default()
-}
-
-pub fn set_window_frame(native: &NativeWindow, x: f64, y: f64, width: f64, height: f64) {
-    set_physical_frame(native, to_rect(x, y, width, height));
-}
-
 pub fn window_logical_frame(native: &NativeWindow) -> (f64, f64, f64, f64) {
     let Some(physical) = window_physical_frame(native) else {
         return (0., 0., 0., 0.);
@@ -450,78 +229,7 @@ pub fn window_logical_frame(native: &NativeWindow) -> (f64, f64, f64, f64) {
     (logical.x, logical.y, logical.width, logical.height)
 }
 
-pub fn set_window_logical_frame(native: &NativeWindow, x: f64, y: f64, width: f64, height: f64) {
-    let logical = to_rect(x, y, width, height);
-    if !logical.is_valid() {
-        return;
-    }
-    let displays = display_geometries();
-    let physical = select_logical_display(logical, &displays, false)
-        .map(|display| logical_to_physical(logical, display))
-        .unwrap_or(logical);
-    set_physical_frame(native, physical);
-}
-
-pub fn set_panel_clear(_native: &NativeWindow, _clear: bool) {}
-
-pub fn place_overlay_panel(
-    native: &NativeWindow,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    _level: isize,
-) {
-    let logical = to_rect(x, y, width, height);
-    if !logical.is_valid() {
-        return;
-    }
-    let displays = display_geometries();
-    let physical = select_logical_display(logical, &displays, true)
-        .map(|display| logical_to_physical(logical, display))
-        .unwrap_or(logical);
-    apply_physical_frame(
-        native.hwnd(),
-        HWND_TOPMOST,
-        physical,
-        SWP_NOACTIVATE | SWP_SHOWWINDOW,
-    );
-}
-
-pub fn apply_panel_behavior(window: &Window, behavior: PanelBehavior) {
-    let _ = (behavior.join_all_spaces, behavior.shadow);
-    let Some(native) = native_window(window) else {
-        return;
-    };
-    let insert_after = if behavior.level > 0 {
-        HWND_TOPMOST
-    } else {
-        HWND_NOTOPMOST
-    };
-    unsafe {
-        SetWindowPos(
-            native.hwnd(),
-            insert_after,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
-        );
-    }
-}
-
 pub fn kick_display_link(_window: &Window) {}
-
-pub fn take_key_only_on_click(_window: &Window) {}
-
-pub fn take_key_only_when_active(_window: &Window) {}
-
-pub fn hide_native(native: &NativeWindow) {
-    unsafe {
-        ShowWindowAsync(native.hwnd(), SW_HIDE);
-    }
-}
 
 pub fn show_native(native: &NativeWindow) {
     unsafe {
@@ -532,82 +240,6 @@ pub fn show_native(native: &NativeWindow) {
         };
         ShowWindowAsync(native.hwnd(), command);
     }
-}
-
-pub fn show_native_on_active_space(native: &NativeWindow) {
-    show_native(native);
-}
-
-/// [`show_native`] without activating the window: it is shown (restored if
-/// minimized) and put on top, and the app in use keeps the foreground.
-pub fn show_native_quietly(native: &NativeWindow) {
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
-    unsafe {
-        ShowWindowAsync(native.hwnd(), SW_SHOWNOACTIVATE);
-        // Windows keeps another app's foreground window above a plain HWND_TOP
-        // from a background app; through the topmost band and straight back
-        // lands it on top of the ordinary windows, still not activated.
-        SetWindowPos(native.hwnd(), HWND_TOPMOST, 0, 0, 0, 0, flags);
-        SetWindowPos(native.hwnd(), HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-    }
-}
-
-pub fn order_front_native(native: &NativeWindow) {
-    unsafe {
-        SetWindowPos(
-            native.hwnd(),
-            HWND_TOP,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
-        );
-    }
-}
-
-pub fn set_panel_level(_native: &NativeWindow, _level: isize) {}
-
-/// Synchronous on purpose: `order_front_native`'s posted `HWND_TOP` lands
-/// after an overlay's own activation and loses to it.
-pub fn raise_panel_native(native: &NativeWindow, _level: isize) {
-    unsafe {
-        SetWindowPos(
-            native.hwnd(),
-            HWND_TOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
-    }
-}
-
-fn overlap_is_visible(first: Rect, second: Rect) -> bool {
-    const MIN_VISIBLE: f64 = 80.;
-    if !first.is_valid() || !second.is_valid() {
-        return false;
-    }
-    let overlap_width =
-        (first.x + first.width).min(second.x + second.width) - first.x.max(second.x);
-    let overlap_height =
-        (first.y + first.height).min(second.y + second.height) - first.y.max(second.y);
-    overlap_width >= MIN_VISIBLE.min(first.width) && overlap_height >= MIN_VISIBLE.min(first.height)
-}
-
-pub fn frame_is_on_screen(x: f64, y: f64, width: f64, height: f64) -> bool {
-    let frame = to_rect(x, y, width, height);
-    if !frame.is_valid() {
-        return false;
-    }
-    let displays = display_geometries();
-    if displays.is_empty() {
-        return true;
-    }
-    displays
-        .iter()
-        .any(|display| overlap_is_visible(frame, display.physical))
 }
 
 pub fn close_native(native: &NativeWindow) {
@@ -646,32 +278,6 @@ pub fn maximize_if_larger_than_work_area(window: &Window, cx: &gpui::App) {
         unsafe {
             ShowWindowAsync(native.hwnd(), SW_MAXIMIZE);
         }
-    }
-}
-
-pub fn window_is_visible(window: &Window) -> bool {
-    native_handle(window).is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd as HWND) != 0 })
-}
-
-pub fn window_is_minimized(window: &Window) -> bool {
-    native_handle(window).is_some_and(|hwnd| unsafe { IsIconic(hwnd as HWND) != 0 })
-}
-
-pub fn show_window_without_focus(window: &Window) {
-    let Some(native) = native_window(window) else {
-        return;
-    };
-    unsafe {
-        ShowWindowAsync(native.hwnd(), SW_SHOWNOACTIVATE);
-        SetWindowPos(
-            native.hwnd(),
-            HWND_TOP,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
-        );
     }
 }
 
@@ -727,28 +333,6 @@ pub fn alert_dialog(title: &str, message: &str) {
         .set_buttons(rfd::MessageButtons::Ok)
         .set_level(rfd::MessageLevel::Info)
         .show();
-}
-
-pub fn activate_app() {}
-
-pub fn focus_capture_target_window(id: &scap_targets::WindowId) -> bool {
-    let Some(window) = scap_targets::Window::from_id(id) else {
-        return false;
-    };
-    let hwnd = window.raw_handle().inner().0 as HWND;
-    if hwnd.is_null() {
-        return false;
-    }
-    unsafe {
-        if IsIconic(hwnd) != 0 {
-            ShowWindowAsync(hwnd, SW_RESTORE);
-        }
-        SetForegroundWindow(hwnd) != 0
-    }
-}
-
-pub fn install_url_scheme_handler() {
-    url_scheme::install();
 }
 
 pub fn save_file_panel(suggested: &str, extensions: &[&str]) -> Option<PathBuf> {
@@ -816,35 +400,11 @@ pub fn desktop_picture_path() -> Option<PathBuf> {
     (length > 0).then(|| PathBuf::from(OsString::from_wide(&buffer[..length])))
 }
 
-pub fn set_activation_policy(_regular: bool) -> bool {
-    false
-}
-
-pub fn activation_policy() -> isize {
-    -1
-}
-
 pub fn show_about_panel(_name: &str, _version: &str) {}
-
-pub fn escape_hotkey_events() -> flume::Receiver<()> {
-    flume::unbounded().1
-}
-
-pub fn register_escape_hotkey() {}
-
-pub fn unregister_escape_hotkey() {}
-
-pub fn return_hotkey_events() -> flume::Receiver<()> {
-    flume::unbounded().1
-}
-
-pub fn register_return_hotkey() {}
-
-pub fn unregister_return_hotkey() {}
 
 #[cfg(test)]
 mod tests {
-    use super::{Rect, logical_to_physical, overlap_is_visible, physical_to_logical, to_rect};
+    use super::{Rect, physical_to_logical, to_rect};
 
     fn display(physical: Rect, logical: Rect) -> super::DisplayGeometry {
         super::DisplayGeometry { physical, logical }
@@ -861,49 +421,7 @@ mod tests {
         assert!((logical.y - 400.).abs() < 0.01);
         assert!((logical.width - 853.3333333).abs() < 0.01);
         assert!((logical.height - 480.).abs() < 0.01);
-        let physical = logical_to_physical(logical, display);
-        assert!((physical.x + 1280.).abs() < 0.01);
-        assert!((physical.y - 600.).abs() < 0.01);
-        assert!((physical.width - 1280.).abs() < 0.01);
-        assert!((physical.height - 720.).abs() < 0.01);
     }
-
-    #[test]
-    fn visible_frame_requires_grabbable_overlap() {
-        let monitor = to_rect(-1920., 0., 1920., 1080.);
-        assert!(overlap_is_visible(
-            to_rect(-1910., 20., 100., 100.),
-            monitor
-        ));
-        assert!(!overlap_is_visible(to_rect(-1990., 20., 70., 70.), monitor));
-        assert!(!overlap_is_visible(
-            to_rect(-1900., 1070., 500., 100.),
-            monitor
-        ));
-        assert!(overlap_is_visible(
-            to_rect(-1900., 1070., 500., 10.),
-            monitor
-        ));
-        assert!(!overlap_is_visible(to_rect(0., 0., 0., 100.), monitor));
-    }
-}
-
-pub fn begin_file_drag(window: &Window, path: &std::path::Path) -> bool {
-    native_handle(window)
-        .is_some_and(|hwnd| file_drag::begin(hwnd, path, None, false, |_| {}))
-}
-
-pub fn system_settings_frame() -> Option<(f64, f64, f64, f64)> {
-    None
-}
-
-/// macOS raises an app-control prompt; Windows has no such prompt.
-pub fn app_control_prompt_visible() -> bool {
-    false
-}
-
-pub fn system_settings_frontmost() -> bool {
-    false
 }
 
 pub fn window_is_closable(_window: &Window) -> bool {

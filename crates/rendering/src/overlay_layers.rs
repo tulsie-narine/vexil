@@ -1,7 +1,7 @@
 use crate::{
     DecodedSegmentFrames, ProjectConfiguration, ProjectUniforms, RenderVideoConstants,
     RenderingError, XY,
-    layers::{CaptionsLayer, ImageLayer, KeyboardLayer, ShapeLayer, TextLayer},
+    layers::{CaptionsLayer, ImageLayer, KeyboardLayer, ShapeLayer, TextLayer, VideoOverlayLayer},
     readiness,
 };
 
@@ -37,6 +37,7 @@ impl OverlayPlan {
 pub(super) struct OverlayLayers {
     pub(super) text: TextLayer,
     pub(super) images: ImageLayer,
+    pub(super) videos: VideoOverlayLayer,
     pub(super) shapes: ShapeLayer,
     pub(super) captions: CaptionsLayer,
     pub(super) keyboard: Option<KeyboardLayer>,
@@ -54,6 +55,7 @@ impl OverlayLayers {
         Some(Self {
             text: readiness::measure("layers.text", || TextLayer::new(device, queue)),
             images: readiness::measure("layers.images", || ImageLayer::new(device)),
+            videos: readiness::measure("layers.videos", || VideoOverlayLayer::new(device)),
             shapes: readiness::measure("layers.shapes", || ShapeLayer::new(device)),
             captions: readiness::measure("layers.captions", || CaptionsLayer::new(device, queue)),
             keyboard: (plan == OverlayPlan::All).then(|| Self::new_keyboard(device, queue)),
@@ -99,6 +101,7 @@ impl OverlayLayers {
             || project.timeline.as_ref().is_some_and(|timeline| {
                 !timeline.text_segments.is_empty()
                     || !timeline.image_segments.is_empty()
+                    || !timeline.video_segments.is_empty()
                     || !timeline.shape_segments.is_empty()
                     || !timeline.caption_segments.is_empty()
                     || !timeline.keyboard_segments.is_empty()
@@ -147,7 +150,7 @@ mod tests {
 
     #[test]
     fn every_declared_overlay_source_requires_the_bundle() {
-        let mutations: [fn(&mut ProjectConfiguration); 11] =
+        let mutations: [fn(&mut ProjectConfiguration); 12] =
             [
                 |project| project.captions = Some(Default::default()),
                 |project| project.keyboard = Some(Default::default()),
@@ -196,6 +199,15 @@ mod tests {
                         cap_project::ImageSegment {
                             enabled: false,
                             path: "unopened-overlay.png".into(),
+                            ..Default::default()
+                        },
+                    );
+                },
+                |project| {
+                    project.timeline.as_mut().unwrap().video_segments.push(
+                        cap_project::VideoSegment {
+                            enabled: false,
+                            path: "unopened-overlay.mp4".into(),
                             ..Default::default()
                         },
                     );

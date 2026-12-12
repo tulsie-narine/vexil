@@ -145,20 +145,6 @@ fn messages_follow_the_language() {
 
     init(Some(Locale::Ja.code()));
     assert_eq!(
-        localize("Recording task failed."),
-        "録画タスクが失敗しました。"
-    );
-    assert_eq!(
-        localize(
-            "Stop task failed: Recording startup cancelled; local files preserved. Capture cleanup is unconfirmed. Use Ctrl+Shift+F9 to retry Stop."
-        ),
-        "停止タスクが失敗しました：録画の開始がキャンセルされました。ローカルファイルは保持されています。キャプチャの後処理を確認できません。Ctrl+Shift+F9で停止をやり直してください。"
-    );
-    assert_eq!(
-        localize("Stop task failed: encoder died"),
-        "停止タスクが失敗しました：encoder died"
-    );
-    assert_eq!(
         localize(&OSPermission::Camera.unavailable_message()),
         "カメラへのアクセスを利用できません。「システム設定」>「プライバシーとセキュリティ」>「カメラ」でCapを許可してから、デバイスをもう一度選択してください。"
     );
@@ -170,18 +156,6 @@ fn messages_follow_the_language() {
     );
 
     init(Some(Locale::De.code()));
-    // A replaced cause inside Cap's own "Use ... Stop" wrapper keeps one full
-    // stop between the two sentences.
-    let wrapped = localize(&format!(
-        "{SYSTEM_AUDIO_CHAIN}. Use your recording Stop control to stop recording."
-    ));
-    assert!(!wrapped.contains(".."), "{wrapped}");
-    assert_eq!(
-        wrapped,
-        tr::message::recording::then_use_stop_control(
-            tr::message::linux::no_system_audio_source().trim_end_matches('.')
-        )
-    );
     // The main window's recording overlay shows the session error in the
     // app's language on Linux.
     #[cfg(target_os = "linux")]
@@ -203,21 +177,9 @@ fn messages_follow_the_language() {
     );
     assert_eq!(
         localize(
-            "Another app is using Ctrl+Shift+F9, so recording has not started. Close that app or change its shortcut, then try again."
-        ),
-        "Eine andere App verwendet Ctrl+Shift+F9, daher hat die Aufnahme nicht begonnen. Schließen Sie diese App oder ändern Sie ihr Tastenkürzel und versuchen Sie es dann erneut."
-    );
-    assert_eq!(
-        localize(
             "studio recording actor: Linux system audio could not reach the output monitor: Linux system audio capture needs `pactl` to discover monitor sources, but it was not found on PATH. Install it with `apt install pulseaudio-utils`, `dnf install pulseaudio-utils`, or `pacman -S libpulse`, then try again. Available input devices: []."
         ),
         "studio recording actor: Systemaudio unter Linux hat den Ausgabemonitor nicht erreicht: Für Systemaudio unter Linux braucht Cap `pactl`, um Monitorquellen zu finden, aber es wurde nicht im PATH gefunden. Installieren Sie es mit `apt install pulseaudio-utils`, `dnf install pulseaudio-utils` oder `pacman -S libpulse` und versuchen Sie es erneut. Verfügbare Eingabegeräte: []."
-    );
-    assert_eq!(
-        localize(
-            "Ctrl+Shift+F9 is unavailable: HotKey already registered. Recording has not started."
-        ),
-        "Ctrl+Shift+F9 ist nicht verfügbar: HotKey already registered. Die Aufnahme hat nicht begonnen."
     );
     assert_eq!(
         localize(
@@ -249,16 +211,6 @@ fn messages_follow_the_language() {
             "instant recording actor: Linux system audio could not reach the output monitor: No PulseAudio/PipeWire monitor input was found for Linux system audio. Available input devices: []. Select a monitor source with --mic, or enable a monitor source in your audio server.; capture cleanup: Joined"
         ),
         tr::message::linux::no_system_audio_source()
-    );
-    // A warning Cap adds around the engine error survives the replacement.
-    assert_eq!(
-        localize(&format!(
-            "{SYSTEM_AUDIO_CHAIN}; capture cleanup: Unconfirmed. Capture cleanup is unconfirmed. Use Ctrl+Shift+F9 to retry Stop."
-        )),
-        tr::message::recording::then_cleanup_unconfirmed_shortcut(format!(
-            "{}; capture cleanup: Unconfirmed",
-            tr::message::linux::no_system_audio_source()
-        ))
     );
     // Only a Linux capture cause opens a chain; any other chain stays as the
     // engine wrote it.

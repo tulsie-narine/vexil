@@ -3,47 +3,15 @@ use std::io::Cursor;
 use anyhow::Context as _;
 use rodio::{Decoder, OutputStream, Sink};
 
-mod recording_start_sound;
-
-pub use recording_start_sound::StartCue;
-
-pub fn prime_recording_start_sound() -> StartCue {
-    recording_start_sound::prime(AppSound::StartRecording.bytes())
-}
-
-pub async fn play_recording_start_sound(cue: StartCue, gate: cap_recording::RecordingStartGate) {
-    recording_start_sound::play(cue, gate).await;
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum AppSound {
-    StartRecording,
-    StopRecording,
     Notification,
-    RecordingMarker,
 }
 
 impl AppSound {
     fn bytes(self) -> &'static [u8] {
         match self {
-            Self::StartRecording => {
-                include_bytes!("../assets/sounds/start-recording.ogg")
-            }
-            Self::StopRecording => {
-                include_bytes!("../assets/sounds/stop-recording.ogg")
-            }
-            Self::Notification | Self::RecordingMarker => {
-                include_bytes!("../assets/sounds/action.ogg")
-            }
-        }
-    }
-
-    /// The marker cue is the notification sound, quieter: it plays mid-take,
-    /// often several times in a row.
-    fn volume(self) -> f32 {
-        match self {
-            Self::RecordingMarker => 0.45,
-            Self::StartRecording | Self::StopRecording | Self::Notification => 1.0,
+            Self::Notification => include_bytes!("../assets/sounds/action.ogg"),
         }
     }
 
@@ -64,7 +32,6 @@ impl AppSound {
         let (_stream, handle) = open_output().context("opening audio output")?;
         let source = Decoder::new(Cursor::new(self.bytes())).context("decoding app sound")?;
         let sink = Sink::try_new(&handle).context("creating app sound sink")?;
-        sink.set_volume(self.volume());
         sink.append(source);
         sink.sleep_until_end();
         tracing::debug!(?self, "App sound played");
@@ -83,12 +50,7 @@ mod tests {
     use super::*;
     use rodio::Source as _;
 
-    const SOUNDS: [AppSound; 4] = [
-        AppSound::StartRecording,
-        AppSound::StopRecording,
-        AppSound::Notification,
-        AppSound::RecordingMarker,
-    ];
+    const SOUNDS: [AppSound; 1] = [AppSound::Notification];
 
     #[test]
     fn tauri_sound_assets_decode_to_audible_pcm() {

@@ -2822,6 +2822,10 @@ pub fn mask_effect_amount(segment: &MaskSegment) -> f64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PanelSlider {
     Image(ImageProperty),
+    Video(ImageProperty),
+    VideoVolume,
+    VideoFadeIn,
+    VideoFadeOut,
     Shape(crate::editor_shapes::ShapeProperty),
     StyleCameraOnlyPadding,
     ZoomAmount,
@@ -2874,6 +2878,7 @@ pub enum PanelSlider {
 pub enum FieldKey {
     StyleName(usize),
     ImageName(usize),
+    VideoName(usize),
     StyleCrop(usize, u8),
     /// `HexColorInput`s, which live on the sidebar's `ColorTarget` map and are
     /// listed here only so a tab can name one.
@@ -2971,6 +2976,7 @@ impl EditorWindow {
     /// it or not. Kept as the faithful "before" for the benchmark and the
     /// equivalence tests; production renders go through
     /// [`Self::sync_visible_fields`].
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The value is written into one reused buffer and only copied out
         // when it moved.
@@ -3056,6 +3062,7 @@ impl EditorWindow {
         match key {
             FieldKey::StyleName(index) => out.push_str(&timeline.style_segments.get(index)?.name),
             FieldKey::ImageName(index) => out.push_str(&timeline.image_segments.get(index)?.name),
+            FieldKey::VideoName(index) => out.push_str(&timeline.video_segments.get(index)?.name),
             FieldKey::StyleCrop(index, axis) => {
                 let background = timeline
                     .style_segments
@@ -3214,6 +3221,15 @@ impl EditorWindow {
         match key {
             // The composer adds its keys on Enter only (`on_field_event`).
             FieldKey::KeyComposer => {}
+            FieldKey::VideoName(index) => {
+                self.edit_video_segment("segment-name", index, window, cx, move |segment| {
+                    if segment.name == text {
+                        return false;
+                    }
+                    segment.name = text;
+                    true
+                });
+            }
             FieldKey::StyleName(index) | FieldKey::ImageName(index) => {
                 let style = matches!(key, FieldKey::StyleName(_));
                 self.edit_project("segment-name", window, cx, move |project| {
@@ -3548,6 +3564,11 @@ segment_editor!(
     cap_project::ImageSegment
 );
 segment_editor!(edit_audio_segment, audio_segments, AudioTrackSegment);
+segment_editor!(
+    edit_video_segment,
+    video_segments,
+    cap_project::VideoSegment
+);
 
 impl EditorWindow {
     /// The captions editor is hand-written where its siblings use the macro:
@@ -3736,7 +3757,15 @@ impl EditorWindow {
 
     pub(crate) fn panel_slider_limits(&self, slider: PanelSlider, index: usize) -> (f32, f32, f32) {
         match slider {
-            PanelSlider::Image(property) => property.limits(),
+            PanelSlider::Image(property) | PanelSlider::Video(property) => property.limits(),
+            PanelSlider::VideoVolume => (MIN_VOLUME_DB, MAX_VOLUME_DB, 1.),
+            PanelSlider::VideoFadeIn | PanelSlider::VideoFadeOut => {
+                let duration = self
+                    .timeline()
+                    .and_then(|timeline| timeline.video_segments.get(index))
+                    .map_or(0., |segment| (segment.end - segment.start).max(0.));
+                (0., (duration.max(0.1)) as f32, 0.05)
+            }
             PanelSlider::Shape(property) => property.limits(),
             PanelSlider::StyleCameraOnlyPadding => (0., 40., 1.),
             // `minValue={1} maxValue={4.5} step={0.001}` (`:5601-5603`).
@@ -3796,6 +3825,21 @@ impl EditorWindow {
                 .image_segments
                 .get(index)
                 .map_or(0., |segment| property.read(segment)),
+            PanelSlider::Video(property) => timeline
+                .video_segments
+                .get(index)
+                .map_or(0., |segment| property.read_video(segment)),
+            PanelSlider::VideoVolume | PanelSlider::VideoFadeIn | PanelSlider::VideoFadeOut => {
+                let Some(segment) = timeline.video_segments.get(index) else {
+                    return 0.;
+                };
+                let (min, max, _) = self.panel_slider_limits(slider, index);
+                match slider {
+                    PanelSlider::VideoVolume => segment.volume_db.clamp(min, max),
+                    PanelSlider::VideoFadeIn => (segment.fade_in as f32).clamp(min, max),
+                    _ => (segment.fade_out as f32).clamp(min, max),
+                }
+            }
             PanelSlider::Shape(property) => timeline
                 .shape_segments
                 .get(index)
@@ -3946,6 +3990,27 @@ impl EditorWindow {
             PanelSlider::Image(property) => {
                 self.edit_image_segment("image-transform", index, window, cx, move |segment| {
                     property.write(segment, value);
+                    true
+                })
+            }
+            PanelSlider::Video(property) => {
+                self.edit_video_segment("video-transform", index, window, cx, move |segment| {
+                    property.write_video(segment, value);
+                    true
+                })
+            }
+            PanelSlider::VideoVolume | PanelSlider::VideoFadeIn | PanelSlider::VideoFadeOut => {
+                self.edit_video_segment("video-slider", index, window, cx, move |segment| {
+                    let duration = (segment.end - segment.start).max(0.);
+                    match slider {
+                        PanelSlider::VideoVolume => {
+                            segment.volume_db = value.clamp(MIN_VOLUME_DB, MAX_VOLUME_DB)
+                        }
+                        PanelSlider::VideoFadeIn => {
+                            segment.fade_in = f64::from(value).clamp(0., duration)
+                        }
+                        _ => segment.fade_out = f64::from(value).clamp(0., duration),
+                    }
                     true
                 })
             }
@@ -4526,6 +4591,14 @@ impl EditorWindow {
                 count(timeline.image_segments.len()),
                 cx,
                 |this, index, cx| this.render_image_panel(index, cx),
+            ),
+            TrackKind::Video => self.stacked_panel(
+                "video",
+                "video",
+                None,
+                count(timeline.video_segments.len()),
+                cx,
+                |this, index, cx| this.render_video_panel(index, cx),
             ),
             TrackKind::Zoom => {
                 let indices = count(timeline.zoom_segments.len());
@@ -8910,6 +8983,11 @@ impl EditorWindow {
                             fields.push(FieldKey::ImageName(index));
                         }
                     }
+                    TrackKind::Video => {
+                        for index in indices(timeline.video_segments.len()) {
+                            fields.push(FieldKey::VideoName(index));
+                        }
+                    }
                     TrackKind::Text => {
                         for index in indices(timeline.text_segments.len()) {
                             let segment = &timeline.text_segments[index];
@@ -10070,22 +10148,44 @@ impl ImageProperty {
         }
     }
     fn read(self, segment: &cap_project::ImageSegment) -> f32 {
+        self.read_parts(segment.opacity, segment.rotation, segment.rounding)
+    }
+    fn read_video(self, segment: &cap_project::VideoSegment) -> f32 {
+        self.read_parts(segment.opacity, segment.rotation, segment.rounding)
+    }
+    fn read_parts(self, opacity: f32, rotation: f32, rounding: f32) -> f32 {
         match self {
-            Self::Opacity => segment.opacity * 100.,
-            Self::Rotation => segment.rotation,
-            Self::Rounding => segment.rounding,
+            Self::Opacity => opacity * 100.,
+            Self::Rotation => rotation,
+            Self::Rounding => rounding,
         }
     }
     fn write(self, segment: &mut cap_project::ImageSegment, value: f32) {
+        self.write_parts(
+            value,
+            &mut segment.opacity,
+            &mut segment.rotation,
+            &mut segment.rounding,
+        );
+    }
+    fn write_video(self, segment: &mut cap_project::VideoSegment, value: f32) {
+        self.write_parts(
+            value,
+            &mut segment.opacity,
+            &mut segment.rotation,
+            &mut segment.rounding,
+        );
+    }
+    fn write_parts(self, value: f32, opacity: &mut f32, rotation: &mut f32, rounding: &mut f32) {
         if !value.is_finite() {
             return;
         }
         let (min, max, _) = self.limits();
         let value = value.clamp(min, max);
         match self {
-            Self::Opacity => segment.opacity = value / 100.,
-            Self::Rotation => segment.rotation = value,
-            Self::Rounding => segment.rounding = value,
+            Self::Opacity => *opacity = value / 100.,
+            Self::Rotation => *rotation = value,
+            Self::Rounding => *rounding = value,
         }
     }
 }
@@ -10240,6 +10340,149 @@ impl EditorWindow {
             );
         }
         panel.into_any_element()
+    }
+
+    fn render_video_panel(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(segment) = self
+            .timeline()
+            .and_then(|timeline| timeline.video_segments.get(index))
+        else {
+            return div().into_any_element();
+        };
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(self.labelled_small(
+                tr::editor::panel::name(),
+                self.render_field_input(FieldKey::VideoName(index), None),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(Hsla::from(self.theme.gray_4))
+                    .bg(Hsla::from(self.theme.gray_2))
+                    .p(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(svg().path("icons/move.svg").size(px(16.)))
+                            .child(tr::editor::panel::image::arrange()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(Hsla::from(self.theme.editor.text_3))
+                            .child(tr::editor::panel::video::arrange_help()),
+                    )
+                    .child(
+                        ui::Button::editor(
+                            &self.theme,
+                            SharedString::from(format!("center-video-{index}")),
+                            ui::ButtonVariant::Gray,
+                            ui::ButtonSize::Sm,
+                        )
+                        .icon("icons/move.svg")
+                        .label(tr::editor::panel::image::center())
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.edit_video_segment(
+                                    "video-center",
+                                    index,
+                                    window,
+                                    cx,
+                                    |segment| {
+                                        segment.center = XY::new(0.5, 0.5);
+                                        true
+                                    },
+                                );
+                            },
+                        )),
+                    ),
+            );
+        for (key, label, value) in [
+            (0, tr::editor::panel::enabled(), segment.enabled),
+            (
+                1,
+                tr::editor::panel::image::lock_aspect(),
+                segment.lock_aspect,
+            ),
+            (2, tr::editor::panel::flip_horizontally(), segment.flip_x),
+            (3, tr::editor::panel::flip_vertically(), segment.flip_y),
+            (4, tr::editor::tabs::audio::mute(), segment.muted),
+        ] {
+            panel = panel.child(
+                ui::Subfield::plain(&self.theme, label).child(
+                    ui::Toggle::plain(
+                        &self.theme,
+                        SharedString::from(format!("video-{index}-{key}")),
+                        value,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.edit_video_segment("video-toggle", index, window, cx, move |segment| {
+                            match key {
+                                0 => segment.enabled = !value,
+                                1 => segment.lock_aspect = !value,
+                                2 => segment.flip_x = !value,
+                                3 => segment.flip_y = !value,
+                                _ => segment.muted = !value,
+                            };
+                            true
+                        })
+                    })),
+                ),
+            );
+        }
+        for property in [
+            ImageProperty::Rotation,
+            ImageProperty::Rounding,
+            ImageProperty::Opacity,
+        ] {
+            panel = panel.child(
+                self.labelled_small(
+                    property.label(),
+                    self.slider(
+                        SliderKey::Panel(PanelSlider::Video(property), index),
+                        if property == ImageProperty::Rotation {
+                            "°"
+                        } else {
+                            "%"
+                        },
+                        cx,
+                    )
+                    .into_any_element(),
+                ),
+            );
+        }
+        panel
+            .child(self.slider_field(
+                tr::editor::panel::audio::volume(),
+                SliderKey::Panel(PanelSlider::VideoVolume, index),
+                "db",
+                cx,
+            ))
+            .child(self.slider_field(
+                tr::editor::panel::audio::fade_in(),
+                SliderKey::Panel(PanelSlider::VideoFadeIn, index),
+                "s",
+                cx,
+            ))
+            .child(self.slider_field(
+                tr::editor::panel::audio::fade_out(),
+                SliderKey::Panel(PanelSlider::VideoFadeOut, index),
+                "s",
+                cx,
+            ))
+            .into_any_element()
     }
 
     fn render_style_panel(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {

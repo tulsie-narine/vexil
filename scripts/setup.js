@@ -688,9 +688,17 @@ async function setupWindowsDxc() {
 		console.log(`Prepared DXC ${asset.version} for ${assetArch}`);
 	} else console.log(`Using cached DXC ${asset.version} for ${assetArch}`);
 
+	const editorTargetDir = path.join(
+		__root,
+		"apps",
+		"desktop-gpui",
+		"target",
+	);
 	const profileDirs = [
 		path.join(targetDir, "debug"),
 		path.join(targetDir, "release"),
+		path.join(editorTargetDir, "debug"),
+		path.join(editorTargetDir, "release"),
 	];
 	if (process.env.RUST_TARGET_TRIPLE)
 		for (const profile of ["debug", "release"])

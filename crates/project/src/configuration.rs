@@ -563,6 +563,13 @@ impl ColorCorrection {
     pub const PRESET_NONE: &'static str = "none";
 }
 
+#[derive(Type, Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MagicWandState {
+    pub screen_before: ColorCorrection,
+    pub screen_applied: ColorCorrection,
+}
+
 impl Default for ColorCorrection {
     fn default() -> Self {
         Self {
@@ -1380,6 +1387,8 @@ pub struct TimelineSegment {
     pub hide_cursor: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_eq: Option<VoiceEq>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_gain_db: Option<f32>,
 }
 
 #[derive(Type, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1454,11 +1463,26 @@ impl TimelineSegment {
         }
     }
 
-    pub fn volume(&self) -> f64 {
+    pub fn user_volume(&self) -> f64 {
         self.volume
             .filter(|volume| volume.is_finite())
             .unwrap_or(1.0)
             .clamp(0.0, 2.0)
+    }
+
+    pub fn auto_gain(&self) -> f64 {
+        self.auto_gain_db
+            .filter(|db| db.is_finite())
+            .map_or(1.0, |db| 10f64.powf(f64::from(db) / 20.0))
+    }
+
+    pub fn volume(&self) -> f64 {
+        let volume = self.user_volume() * self.auto_gain();
+        if volume.is_finite() {
+            volume.clamp(0.0, 8.0)
+        } else {
+            self.user_volume()
+        }
     }
 
     fn interpolate_time(&self, tick: f64) -> Option<f64> {
@@ -2370,6 +2394,91 @@ impl ImageSegment {
     }
 }
 
+#[derive(Type, Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VideoSegment {
+    pub start: f64,
+    pub end: f64,
+    pub track: u32,
+    pub enabled: bool,
+    pub path: String,
+    pub audio_path: Option<String>,
+    pub name: String,
+    pub fps: u32,
+    pub source_duration: f64,
+    pub source_size: XY<u32>,
+    pub trim_start: f64,
+    pub volume_db: f32,
+    pub muted: bool,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    pub center: XY<f64>,
+    pub size: XY<f64>,
+    pub opacity: f32,
+    pub rotation: f32,
+    pub rounding: f32,
+    pub flip_x: bool,
+    pub flip_y: bool,
+    pub lock_aspect: bool,
+}
+
+impl Default for VideoSegment {
+    fn default() -> Self {
+        Self {
+            start: 0.0,
+            end: 0.0,
+            track: 0,
+            enabled: true,
+            path: String::new(),
+            audio_path: None,
+            name: "Video".to_string(),
+            fps: 30,
+            source_duration: 0.0,
+            source_size: XY::new(0, 0),
+            trim_start: 0.0,
+            volume_db: 0.0,
+            muted: false,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            center: XY::new(0.5, 0.5),
+            size: XY::new(0.3, 0.3),
+            opacity: 1.0,
+            rotation: 0.0,
+            rounding: 0.0,
+            flip_x: false,
+            flip_y: false,
+            lock_aspect: true,
+        }
+    }
+}
+
+impl VideoSegment {
+    pub fn is_active_at(&self, time: f64) -> bool {
+        self.enabled && is_timeline_interval_active(self.start, self.end, time)
+    }
+
+    pub fn source_time_at(&self, time: f64) -> f64 {
+        let offset = (self.trim_start + (time - self.start)).max(0.0);
+        if self.source_duration > 0.0 {
+            offset.min(self.source_duration)
+        } else {
+            offset
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TimelineAudioClip<'a> {
+    pub path: &'a str,
+    pub start: f64,
+    pub end: f64,
+    pub trim_start: f64,
+    pub volume_db: f32,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    pub enabled: bool,
+}
+
 fn is_timeline_interval_active(start: f64, end: f64, time: f64) -> bool {
     time.is_finite()
         && start.is_finite()
@@ -2568,6 +2677,8 @@ pub struct TimelineConfiguration {
     pub style_segments: Vec<StyleSegment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub image_segments: Vec<ImageSegment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub video_segments: Vec<VideoSegment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shape_segments: Vec<crate::ShapeSegment>,
     // Explicit rename: the digit boundary makes rename_all's camelCase output
@@ -2930,6 +3041,9 @@ impl TimelineConfiguration {
         for segment in &self.image_segments {
             include(segment.start, segment.end);
         }
+        for segment in &self.video_segments {
+            include(segment.start, segment.end);
+        }
         for segment in &self.text_segments {
             include(segment.start, segment.end);
         }
@@ -2943,6 +3057,41 @@ impl TimelineConfiguration {
             include(segment.start, segment.end);
         }
         end
+    }
+
+    pub fn timeline_audio_clips(&self) -> impl Iterator<Item = TimelineAudioClip<'_>> + '_ {
+        let audio = self.audio_segments.iter().map(|segment| TimelineAudioClip {
+            path: &segment.path,
+            start: segment.start,
+            end: segment.end,
+            trim_start: segment.trim_start,
+            volume_db: segment.volume_db,
+            fade_in: segment.fade_in,
+            fade_out: segment.fade_out,
+            enabled: segment.enabled,
+        });
+        let video = self
+            .video_segments
+            .iter()
+            .filter(|segment| segment.enabled && !segment.muted)
+            .filter_map(|segment| {
+                let path = segment.audio_path.as_deref()?;
+                Some(TimelineAudioClip {
+                    path,
+                    start: segment.start,
+                    end: segment.end,
+                    trim_start: segment.trim_start,
+                    volume_db: segment.volume_db,
+                    fade_in: segment.fade_in,
+                    fade_out: segment.fade_out,
+                    enabled: true,
+                })
+            });
+        audio.chain(video)
+    }
+
+    pub fn has_timeline_audio(&self) -> bool {
+        self.timeline_audio_clips().next().is_some()
     }
 
     pub fn video_duration(&self) -> f64 {
@@ -3848,6 +3997,8 @@ pub struct ProjectConfiguration {
     /// one project's picture into another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera_picture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub magic_wand: Option<MagicWandState>,
 }
 
 fn is_zero(value: &u32) -> bool {
@@ -3915,6 +4066,7 @@ impl Default for ProjectConfiguration {
             markers: Vec::new(),
             audio_visuals: None,
             camera_picture: None,
+            magic_wand: None,
         }
     }
 }
@@ -5092,6 +5244,7 @@ mod tests {
                     volume: None,
                     hide_cursor: None,
                     voice_eq: None,
+                    auto_gain_db: None,
                 },
                 TimelineSegment {
                     recording_clip: 1,
@@ -5103,6 +5256,7 @@ mod tests {
                     volume: None,
                     hide_cursor: None,
                     voice_eq: None,
+                    auto_gain_db: None,
                 },
             ],
             transitions,
@@ -5115,6 +5269,7 @@ mod tests {
             audio_segments: Vec::new(),
             style_segments: Vec::new(),
             image_segments: Vec::new(),
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
             camera3d_segments: Vec::new(),
         }
@@ -5190,6 +5345,129 @@ mod tests {
         );
         assert!(!style.is_active_at(0.0));
         assert!(!image.is_active_at(0.0));
+    }
+
+    #[test]
+    fn video_segments_default_round_trip_and_extend_duration() {
+        let config: ProjectConfiguration = serde_json::from_value(serde_json::json!({
+            "timeline": {
+                "segments": [{ "timescale": 1.0, "start": 0.0, "end": 4.0 }],
+                "zoomSegments": []
+            }
+        }))
+        .unwrap();
+        let timeline = config.timeline.as_ref().unwrap();
+        assert!(timeline.video_segments.is_empty());
+        let json = serde_json::to_value(&config).unwrap();
+        assert!(json["timeline"].get("videoSegments").is_none());
+
+        let video: VideoSegment = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            serde_json::to_value(&video).unwrap(),
+            serde_json::to_value(VideoSegment::default()).unwrap()
+        );
+        assert_eq!(video.fps, 30);
+        assert!(video.enabled && video.lock_aspect);
+
+        let config: ProjectConfiguration = serde_json::from_value(serde_json::json!({
+            "timeline": {
+                "segments": [{ "timescale": 1.0, "start": 0.0, "end": 4.0 }],
+                "zoomSegments": [],
+                "videoSegments": [{
+                    "start": 3.0, "end": 9.5, "track": 2, "enabled": true,
+                    "path": "content/videos/a/display.mp4",
+                    "audioPath": "content/videos/a/audio.ogg",
+                    "name": "B-roll", "fps": 60, "sourceDuration": 12.0,
+                    "sourceSize": { "x": 1920, "y": 1080 }, "trimStart": 1.5,
+                    "volumeDb": -6.0, "muted": false, "fadeIn": 0.5, "fadeOut": 1.0,
+                    "center": { "x": 0.7, "y": 0.3 }, "size": { "x": 0.4, "y": 0.225 },
+                    "opacity": 0.8, "rotation": 10.0, "rounding": 20.0,
+                    "flipX": true, "flipY": false, "lockAspect": false
+                }]
+            }
+        }))
+        .unwrap();
+        let json = serde_json::to_value(&config).unwrap();
+        let reloaded: ProjectConfiguration =
+            serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&reloaded).unwrap(), json);
+        let timeline = reloaded.timeline.as_ref().unwrap();
+        let video = &timeline.video_segments[0];
+        assert_eq!((video.start, video.end, video.track, video.fps), (3.0, 9.5, 2, 60));
+        assert_eq!(video.source_size, XY::new(1920, 1080));
+        assert_eq!(video.audio_path.as_deref(), Some("content/videos/a/audio.ogg"));
+        assert!(video.flip_x && !video.lock_aspect);
+        assert_eq!(timeline.duration(), 9.5);
+        assert!(video.is_active_at(3.0) && !video.is_active_at(9.5));
+        assert_eq!(video.source_time_at(4.0), 2.5);
+        assert_eq!(video.source_time_at(100.0), 12.0);
+    }
+
+    #[test]
+    fn timeline_audio_clips_include_audible_video_segments() {
+        let mut timeline = timeline_with_transitions(Vec::new());
+        assert!(!timeline.has_timeline_audio());
+        let video = VideoSegment {
+            start: 1.0,
+            end: 3.0,
+            trim_start: 0.5,
+            volume_db: -3.0,
+            fade_in: 0.25,
+            fade_out: 0.5,
+            audio_path: Some("content/videos/a/audio.ogg".to_string()),
+            ..Default::default()
+        };
+        timeline.video_segments = vec![
+            video.clone(),
+            VideoSegment {
+                muted: true,
+                ..video.clone()
+            },
+            VideoSegment {
+                enabled: false,
+                ..video.clone()
+            },
+            VideoSegment {
+                audio_path: None,
+                ..video.clone()
+            },
+        ];
+        let clips: Vec<_> = timeline.timeline_audio_clips().collect();
+        assert_eq!(
+            clips,
+            vec![TimelineAudioClip {
+                path: "content/videos/a/audio.ogg",
+                start: 1.0,
+                end: 3.0,
+                trim_start: 0.5,
+                volume_db: -3.0,
+                fade_in: 0.25,
+                fade_out: 0.5,
+                enabled: true,
+            }]
+        );
+        assert!(timeline.has_timeline_audio());
+
+        timeline.video_segments.truncate(1);
+        timeline.video_segments[0].muted = true;
+        assert!(!timeline.has_timeline_audio());
+        timeline.audio_segments.push(AudioTrackSegment {
+            start: 0.0,
+            end: 2.0,
+            track: 0,
+            path: "music.mp3".to_string(),
+            name: None,
+            enabled: false,
+            trim_start: 0.0,
+            volume_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            duration: None,
+        });
+        let clips: Vec<_> = timeline.timeline_audio_clips().collect();
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].path, "music.mp3");
+        assert!(!clips[0].enabled);
     }
 
     #[test]
@@ -6099,6 +6377,80 @@ mod tests {
     }
 
     #[test]
+    fn clip_auto_gain_round_trips_and_scales_effective_volume_only() {
+        let mut segment: TimelineSegment = serde_json::from_value(serde_json::json!({
+            "recordingSegment": 0,
+            "timescale": 1.0,
+            "start": 0.0,
+            "end": 4.0,
+            "volume": 0.5
+        }))
+        .unwrap();
+        assert_eq!(segment.auto_gain_db, None);
+        assert!(
+            serde_json::to_value(&segment)
+                .unwrap()
+                .get("autoGainDb")
+                .is_none()
+        );
+        segment.auto_gain_db = Some(6.0);
+        let saved = serde_json::to_value(&segment).unwrap();
+        assert_eq!(saved.get("autoGainDb"), Some(&serde_json::json!(6.0)));
+        let restored: TimelineSegment = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.auto_gain_db, Some(6.0));
+        assert_eq!(restored.user_volume(), 0.5);
+        let expected = 0.5 * 10f64.powf(6.0 / 20.0);
+        assert!((restored.volume() - expected).abs() < 1e-9);
+
+        segment.volume = Some(2.0);
+        segment.auto_gain_db = Some(15.0);
+        assert_eq!(segment.volume(), 8.0);
+        segment.auto_gain_db = Some(-12.0);
+        assert!((segment.volume() - 2.0 * 10f64.powf(-12.0 / 20.0)).abs() < 1e-9);
+        segment.volume = Some(0.0);
+        assert_eq!(segment.volume(), 0.0);
+    }
+
+    #[test]
+    fn non_finite_clip_auto_gain_is_ignored() {
+        let mut segment = TimelineSegment {
+            timescale: 1.0,
+            end: 4.0,
+            volume: Some(0.8),
+            ..Default::default()
+        };
+        for db in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            segment.auto_gain_db = Some(db);
+            assert_eq!(segment.volume(), 0.8);
+            assert_eq!(segment.user_volume(), 0.8);
+        }
+    }
+
+    #[test]
+    fn magic_wand_state_is_absent_in_old_projects_and_round_trips() {
+        let old: ProjectConfiguration = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(old.magic_wand, None);
+        assert!(
+            serde_json::to_value(&old)
+                .unwrap()
+                .get("magicWand")
+                .is_none()
+        );
+        let mut project = ProjectConfiguration::default();
+        let applied = ColorCorrection {
+            exposure: 0.2,
+            ..Default::default()
+        };
+        project.magic_wand = Some(MagicWandState {
+            screen_before: ColorCorrection::default(),
+            screen_applied: applied,
+        });
+        let saved = serde_json::to_string(&project).unwrap();
+        let restored: ProjectConfiguration = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.magic_wand, project.magic_wand);
+    }
+
+    #[test]
     fn voice_eq_is_absent_until_set_and_survives_partial_or_out_of_range_values() {
         let mut segment: TimelineSegment = serde_json::from_value(serde_json::json!({
             "recordingSegment": 0,
@@ -6326,6 +6678,7 @@ mod tests {
             volume: None,
             hide_cursor: hide_cursor.then_some(true),
             voice_eq: None,
+            auto_gain_db: None,
         }
     }
 
@@ -6907,6 +7260,7 @@ mod tests {
                 audio_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 camera3d_segments: Vec::new(),
             }),
@@ -7017,6 +7371,7 @@ mod tests {
                 audio_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 camera3d_segments: Vec::new(),
             }),

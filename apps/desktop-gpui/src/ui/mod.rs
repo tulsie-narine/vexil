@@ -55,7 +55,6 @@ mod kbd;
 mod kept_text;
 pub mod keyboard_nav;
 mod menu;
-mod microphone_level;
 mod number_field;
 mod position_pad;
 mod progress;
@@ -98,11 +97,9 @@ pub use field::{Field, Subfield};
 pub use hint::{Hint, Hints, Side as HintSide};
 pub use hover_fade::{blend as hover_blend, hover_fade};
 
-pub use kbd::{KbdChip, KbdSize, kbd_symbol};
-pub use kept_text::{KeptText, SharedTextCache, TextCache, kept_text};
+pub use kbd::KbdChip;
 #[allow(unused_imports)]
 pub use menu::{Menu, MenuItem, MenuKey, MenuState};
-pub(crate) use microphone_level::{MicrophoneLevel, MicrophoneLevelKind, moves_a_device_pixel};
 #[allow(unused_imports)]
 pub use number_field::{
     NumberChange, NumberField, NumberFieldState, NumberLimits, format_number, parse_number,

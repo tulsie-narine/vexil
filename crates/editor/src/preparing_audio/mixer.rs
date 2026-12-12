@@ -50,7 +50,7 @@ impl PreparingAudioSources {
             || timeline.segments.len() != count
             || self.project.clips.len() != count
             || !timeline.transitions.is_empty()
-            || !timeline.audio_segments.is_empty()
+            || timeline.has_timeline_audio()
             || !timeline.hold_windows().is_empty()
             || !self.project.audio.mic_volume_db.is_finite()
             || !self.project.audio.system_volume_db.is_finite()
@@ -498,6 +498,7 @@ mod tests {
                     audio_segments: Vec::new(),
                     style_segments: Vec::new(),
                     image_segments: Vec::new(),
+                    video_segments: Vec::new(),
                     shape_segments: Vec::new(),
                     camera3d_segments: Vec::new(),
                 }),

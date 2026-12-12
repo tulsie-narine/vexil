@@ -15,15 +15,13 @@
 //!   is where Rust reports a stack overflow and native libraries complain;
 //! - a session marker, so the next launch logs that the previous one ended
 //!   without a clean quit (a kill, an out-of-memory kill, or a crash no
-//!   handler could see), whether camera background blur was running when it
-//!   did, and which hardware video encoders were live.
+//!   handler could see), and which hardware video encoders were live.
 
 use std::{
     fs::{File, OpenOptions},
     io::Write as _,
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
-    time::Duration,
 };
 
 /// Appended to; read by `cap_utils::log_upload` under the log prefix.
@@ -44,9 +42,6 @@ static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 /// How the previous session ended, when it did not quit cleanly.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UncleanEnd {
-    /// A camera background blur session was alive, or ended within
-    /// [`BLUR_DISARM_LINGER`], when the process died.
-    pub blur_active: bool,
     /// Hardware video encoders that were open, or being opened, when the
     /// process died (FFmpeg names).
     pub hardware_encoders: Vec<String>,
@@ -106,7 +101,6 @@ pub fn begin_session(logs_dir: &Path) -> Option<UncleanEnd> {
     let previous = report_previous_session(logs_dir);
     capture_stderr(logs_dir);
     previous.map(|(marker, crash_log)| UncleanEnd {
-        blur_active: marker_has_blur(&marker),
         hardware_encoders: marker_hardware_encoders(&marker),
         native_crash: previous_native_crash(&crash_log),
     })
@@ -116,36 +110,6 @@ pub fn mark_clean_exit() {
     if let Some(session) = lock_session().take() {
         let _ = std::fs::remove_file(&session.path);
     }
-}
-
-/// How long the marker keeps saying blur is active after the last blur
-/// session ends. D3D12, DirectML and driver faults have been seen ending the
-/// process tens of seconds after blur teardown, and disarming at once would
-/// miss exactly those (the Tauri app's crash sentinel uses the same window).
-const BLUR_DISARM_LINGER: Duration = Duration::from_secs(120);
-
-/// Marks a camera background blur session as alive, for
-/// `cap_camera_effects::set_blur_session_observer`. Nestable.
-pub fn enter_blur_session() {
-    if let Some(session) = lock_session().as_mut() {
-        session.enter_blur();
-    }
-}
-
-/// Ends one blur session; the marker disarms once [`BLUR_DISARM_LINGER`]
-/// passes with no blur session alive.
-pub fn exit_blur_session() {
-    let Some(generation) = lock_session().as_mut().and_then(Session::exit_blur) else {
-        return;
-    };
-    let _ = std::thread::Builder::new()
-        .name("cap-blur-disarm".into())
-        .spawn(move || {
-            std::thread::sleep(BLUR_DISARM_LINGER);
-            if let Some(session) = lock_session().as_mut() {
-                session.disarm_blur(generation);
-            }
-        });
 }
 
 /// Marks a hardware video encoder as live, for
@@ -171,11 +135,6 @@ fn lock_session() -> std::sync::MutexGuard<'static, Option<Session>> {
 struct Session {
     path: PathBuf,
     header: String,
-    blur_depth: u32,
-    /// Bumped on every enter and exit, so a scheduled disarm can tell that
-    /// blur ran again after it was scheduled.
-    blur_generation: u64,
-    blur_armed: bool,
     /// Live hardware encoders and how many of each.
     encoders: Vec<(String, u32)>,
 }
@@ -185,16 +144,12 @@ impl Session {
         let session = Self {
             path,
             header,
-            blur_depth: 0,
-            blur_generation: 0,
-            blur_armed: false,
             encoders: Vec::new(),
         };
         session.write().then_some(session)
     }
 
     fn write(&self) -> bool {
-        let blur = if self.blur_armed { " blur=1" } else { "" };
         let encoders = if self.encoders.is_empty() {
             String::new()
         } else {
@@ -205,7 +160,7 @@ impl Session {
                 .collect();
             format!(" hwenc={}", names.join(","))
         };
-        std::fs::write(&self.path, format!("{}{blur}{encoders}\n", self.header)).is_ok()
+        std::fs::write(&self.path, format!("{}{encoders}\n", self.header)).is_ok()
     }
 
     fn enter_encoder(&mut self, name: &str) {
@@ -228,32 +183,6 @@ impl Session {
             self.write();
         }
     }
-
-    fn enter_blur(&mut self) {
-        self.blur_depth += 1;
-        self.blur_generation = self.blur_generation.wrapping_add(1);
-        if !self.blur_armed {
-            self.blur_armed = true;
-            self.write();
-        }
-    }
-
-    fn exit_blur(&mut self) -> Option<u64> {
-        self.blur_depth = self.blur_depth.saturating_sub(1);
-        self.blur_generation = self.blur_generation.wrapping_add(1);
-        (self.blur_depth == 0 && self.blur_armed).then_some(self.blur_generation)
-    }
-
-    fn disarm_blur(&mut self, generation: u64) {
-        if self.blur_generation == generation && self.blur_depth == 0 && self.blur_armed {
-            self.blur_armed = false;
-            self.write();
-        }
-    }
-}
-
-fn marker_has_blur(marker: &str) -> bool {
-    marker.split_whitespace().any(|field| field == "blur=1")
 }
 
 fn marker_hardware_encoders(marker: &str) -> Vec<String> {
@@ -1068,8 +997,8 @@ mod native {
 #[cfg(test)]
 mod marker_tests {
     use super::{
-        NativeCrash, Session, marker_hardware_encoders, marker_has_blur, previous_native_crash,
-        previous_session, trim_if_over,
+        NativeCrash, Session, marker_hardware_encoders, previous_native_crash, previous_session,
+        trim_if_over,
     };
     use std::io::Write as _;
 
@@ -1083,46 +1012,6 @@ mod marker_tests {
             previous_session(Some(&format!("{marker}\n"))),
             Some(marker.into())
         );
-    }
-
-    #[test]
-    fn the_marker_says_blur_while_a_session_lives_and_until_the_linger_passes() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(super::SESSION_FILE);
-        let header = "pid=41 started=2026-10-25T00:00:00.000Z version=0.6.1".to_string();
-        let mut session = Session::create(path.clone(), header).unwrap();
-        let blur = || marker_has_blur(&std::fs::read_to_string(&path).unwrap());
-        assert!(!blur());
-
-        // The camera preview and the editor overlap.
-        session.enter_blur();
-        session.enter_blur();
-        assert!(blur());
-        assert_eq!(session.exit_blur(), None);
-        let generation = session
-            .exit_blur()
-            .expect("the last session schedules a disarm");
-        assert!(blur(), "stays armed through the linger");
-
-        // Blur started again before the disarm ran: the stale disarm does nothing.
-        session.enter_blur();
-        session.disarm_blur(generation);
-        assert!(blur());
-        let generation = session.exit_blur().unwrap();
-        session.disarm_blur(generation);
-        assert!(!blur());
-        assert!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .starts_with("pid=41 started=")
-        );
-    }
-
-    #[test]
-    fn only_an_armed_marker_reads_as_blur() {
-        assert!(marker_has_blur("pid=1 started=x version=0.6.2 blur=1"));
-        assert!(!marker_has_blur("pid=1 started=x version=0.6.2"));
-        assert!(!marker_has_blur("pid=1 started=x version=0.6.2 blur=10"));
     }
 
     #[test]
@@ -1141,9 +1030,6 @@ mod marker_tests {
         assert_eq!(live(), ["h264_mf", "h264_nvenc"]);
         session.exit_encoder("h264_nvenc");
         session.exit_encoder("h264_mf");
-        assert_eq!(live(), ["h264_mf"]);
-        session.enter_blur();
-        assert!(marker_has_blur(&std::fs::read_to_string(&path).unwrap()));
         assert_eq!(live(), ["h264_mf"]);
         session.exit_encoder("h264_mf");
         session.exit_encoder("h264_mf");
@@ -1289,10 +1175,6 @@ mod process_tests {
                 // Not a VADisplay: libva reads through it and faults.
                 initialize(8 as *mut libc::c_void, &mut major, &mut minor);
             },
-            "blur-fault" => {
-                super::enter_blur_session();
-                super::trigger_test_fault()
-            }
             "native-stderr" => {
                 let line = b"written by native code\n";
                 #[cfg(unix)]
@@ -1317,7 +1199,6 @@ mod process_tests {
         crashes: String,
         stderr: String,
         captured_stderr: String,
-        session: String,
         success: bool,
         #[cfg(target_os = "linux")]
         signal: Option<i32>,
@@ -1338,7 +1219,6 @@ mod process_tests {
             crashes: read(super::CRASH_FILE),
             stderr: read(super::STDERR_FILE) + &String::from_utf8_lossy(&status.stderr),
             captured_stderr: read(super::STDERR_FILE),
-            session: read(super::SESSION_FILE),
             success: status.status.success(),
             #[cfg(target_os = "linux")]
             signal: std::os::unix::process::ExitStatusExt::signal(&status.status),
@@ -1367,21 +1247,6 @@ mod process_tests {
             "{}",
             died.crashes
         );
-    }
-
-    /// What the next launch reads to keep blur off after a blur crash.
-    #[test]
-    fn a_crash_during_blur_is_blamed_on_blur_next_launch() {
-        if child("blur-fault") {
-            return;
-        }
-        let died = run(
-            "crash_capture::process_tests::a_crash_during_blur_is_blamed_on_blur_next_launch",
-            "blur-fault",
-        );
-        assert!(!died.success);
-        let marker = super::previous_session(Some(&died.session)).expect("an unclean marker");
-        assert!(super::marker_has_blur(&marker), "{marker}");
     }
 
     /// What a native library prints through the C runtime's stderr.

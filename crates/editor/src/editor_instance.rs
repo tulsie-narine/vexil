@@ -624,6 +624,7 @@ impl EditorInstance {
                             hide_cursor: None,
                             voice_eq: None,
                             volume: None,
+                            auto_gain_db: None,
                         }],
                         _ => {
                             warn!(
@@ -660,6 +661,7 @@ impl EditorInstance {
                             hide_cursor: None,
                             voice_eq: None,
                             volume: None,
+                            auto_gain_db: None,
                         })
                     })
                     .collect(),
@@ -673,6 +675,7 @@ impl EditorInstance {
                     scene_segments: Vec::new(),
                     style_segments: Vec::new(),
                     image_segments: Vec::new(),
+                    video_segments: Vec::new(),
                     shape_segments: Vec::new(),
                     mask_segments: Vec::new(),
                     text_segments: Vec::new(),
@@ -761,7 +764,7 @@ impl EditorInstance {
         let has_music = project
             .timeline
             .as_ref()
-            .map(|t| !t.audio_segments.is_empty())
+            .map(|t| t.has_timeline_audio())
             .unwrap_or(false);
         if has_declared_audio || has_music {
             audio_output.prewarm();

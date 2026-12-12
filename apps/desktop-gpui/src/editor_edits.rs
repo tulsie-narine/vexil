@@ -28,11 +28,11 @@ use cap_project::{
     AudioTrackSegment, Camera3DProperties, Camera3DSegment, CaptionTrackSegment,
     ClipSpeedAudioMode, CursorClickEvent, KeyboardTrackSegment, MaskKind, MaskSegment,
     OverlayTrack, ProjectConfiguration, SceneMode, SceneSegment, ShapeSegment, TextSegment,
-    TimelineConfiguration, TimelineSegment, VoiceEq, XY, ZoomSegment, mask_effect_contract,
+    TimelineConfiguration, TimelineSegment, VideoSegment, VoiceEq, XY, ZoomSegment,
+    mask_effect_contract,
 };
 
 use cap_project::auto_zoom::auto_zoom_segments;
-pub use cap_project::auto_zoom::generate_zoom_segments_from_clicks;
 
 use crate::editor_timeline::{self, Segment, TrackKind};
 
@@ -495,7 +495,7 @@ pub fn min_segment_duration(kind: TrackKind, secs_per_pixel: f64) -> f64 {
         TrackKind::Zoom => (1., 40.),
         TrackKind::Scene => (1., 80.),
         TrackKind::ThreeD => (1., 40.),
-        TrackKind::Text | TrackKind::Style | TrackKind::Image => (1., 80.),
+        TrackKind::Text | TrackKind::Style | TrackKind::Image | TrackKind::Video => (1., 80.),
         TrackKind::Mask => (1., 80.),
         TrackKind::Shape => (0.5, 40.),
         TrackKind::Audio => (0.5, 60.),
@@ -640,6 +640,29 @@ pub fn audio_trim_start_bounds(segment: &AudioTrackSegment, bounds: DragBounds) 
     DragBounds {
         min,
         max: bounds.max.max(segment.start).max(min),
+    }
+}
+
+pub fn video_trim_start_bounds(segment: &VideoSegment, bounds: DragBounds) -> DragBounds {
+    let min = bounds.min.max(segment.start - segment.trim_start);
+    DragBounds {
+        min,
+        max: bounds.max.max(segment.start).max(min),
+    }
+}
+
+pub fn video_trim_end_bounds(segment: &VideoSegment, bounds: DragBounds) -> DragBounds {
+    let min = bounds.min.min(segment.end);
+    let max = if segment.source_duration > 0. {
+        bounds
+            .max
+            .min(segment.start + segment.source_duration - segment.trim_start)
+    } else {
+        bounds.max
+    };
+    DragBounds {
+        min,
+        max: max.max(min),
     }
 }
 
@@ -930,6 +953,42 @@ impl TrackSegmentOps for AudioTrackSegment {
     }
 }
 
+impl TrackSegmentOps for VideoSegment {
+    fn trim_start_to(&mut self, value: f64) {
+        self.trim_start = (self.trim_start + (value - self.start)).max(0.);
+        self.start = value;
+    }
+    fn start(&self) -> f64 {
+        self.start
+    }
+    fn end(&self) -> f64 {
+        self.end
+    }
+    fn set_start(&mut self, value: f64) {
+        self.start = value;
+    }
+    fn set_end(&mut self, value: f64) {
+        self.end = if self.source_duration > 0. {
+            value.min(self.start + (self.source_duration - self.trim_start).max(0.))
+        } else {
+            value
+        };
+    }
+    fn lane(&self) -> u32 {
+        self.track
+    }
+    fn split_tail(&self, at: f64) -> Self {
+        let mut tail = self.clone();
+        tail.start = self.start + at;
+        tail.trim_start = self.trim_start + at;
+        tail.fade_in = 0.;
+        tail
+    }
+    fn split_head(&mut self) {
+        self.fade_out = 0.;
+    }
+}
+
 /// `${prefix}-split-${Date.now()}-${Math.random().toString(36).slice(2)}`.
 fn split_id(prefix: &str) -> String {
     let millis = std::time::SystemTime::now()
@@ -1092,6 +1151,10 @@ macro_rules! with_track {
                 let $segments = &mut $timeline.image_segments;
                 $body
             }
+            TrackKind::Video => {
+                let $segments = &mut $timeline.video_segments;
+                $body
+            }
             TrackKind::Text => {
                 let $segments = &mut $timeline.text_segments;
                 $body
@@ -1131,6 +1194,7 @@ pub fn segment_count(timeline: &TimelineConfiguration, kind: TrackKind) -> usize
         TrackKind::ThreeD => timeline.camera3d_segments.len(),
         TrackKind::Style => timeline.style_segments.len(),
         TrackKind::Image => timeline.image_segments.len(),
+        TrackKind::Video => timeline.video_segments.len(),
         TrackKind::Text => timeline.text_segments.len(),
         TrackKind::Mask => timeline.mask_segments.len(),
         TrackKind::Shape => timeline.shape_segments.len(),
@@ -1158,7 +1222,7 @@ pub fn set_segment_start(
             return false;
         }
         segment.trim_start_to(start);
-        if !matches!(kind, TrackKind::Style | TrackKind::Image) {
+        if !matches!(kind, TrackKind::Style | TrackKind::Image | TrackKind::Video) {
             sort_track(segments);
         }
         true
@@ -1180,7 +1244,7 @@ pub fn set_segment_end(
             return false;
         }
         segment.set_end(end);
-        if !matches!(kind, TrackKind::Style | TrackKind::Image) {
+        if !matches!(kind, TrackKind::Style | TrackKind::Image | TrackKind::Video) {
             sort_track(segments);
         }
         true
@@ -1221,6 +1285,7 @@ pub fn delete_segments(
 ) -> bool {
     match kind {
         TrackKind::Image => delete_indices(&mut timeline.image_segments, indices),
+        TrackKind::Video => delete_indices(&mut timeline.video_segments, indices),
         TrackKind::Style => {
             let deleted = delete_indices(&mut timeline.style_segments, indices);
             normalize_track(&mut timeline.style_segments, |segment, lane| {
@@ -1277,6 +1342,12 @@ pub fn delete_track_lane(timeline: &mut TimelineConfiguration, kind: TrackKind, 
         ),
         TrackKind::Image => apply(
             &mut timeline.image_segments,
+            lane,
+            |segment| segment.track,
+            |segment, value| segment.track = value,
+        ),
+        TrackKind::Video => apply(
+            &mut timeline.video_segments,
             lane,
             |segment| segment.track,
             |segment, value| segment.track = value,
@@ -1404,6 +1475,9 @@ pub fn reorder_track_lane(
             segment.track = lane
         }),
         TrackKind::Audio => apply(&mut timeline.audio_segments, from, to, |segment, lane| {
+            segment.track = lane
+        }),
+        TrackKind::Video => apply(&mut timeline.video_segments, from, to, |segment, lane| {
             segment.track = lane
         }),
         _ => false,
@@ -1727,47 +1801,41 @@ fn ripple_camera3d_keyframes(
     keyframes.sort_by(|left, right| left.time.total_cmp(&right.time));
 }
 
-fn ripple_delete_audio_track(
-    segments: &mut Vec<AudioTrackSegment>,
+fn ripple_delete_trimmed_track<T: TrackSegmentOps>(
+    segments: &mut Vec<T>,
     cut_start: f64,
     cut_end: f64,
     shift: f64,
 ) {
     let mut next = Vec::with_capacity(segments.len());
     for mut segment in std::mem::take(segments) {
-        if segment.end <= cut_start {
+        let (start, end) = (segment.start(), segment.end());
+        if end <= cut_start {
             next.push(segment);
-        } else if segment.start >= cut_start && segment.end <= cut_end {
+        } else if start >= cut_start && end <= cut_end {
             continue;
-        } else if segment.start >= cut_end {
-            segment.start -= shift;
-            segment.end -= shift;
+        } else if start >= cut_end {
+            segment.set_start(start - shift);
+            segment.set_end(end - shift);
             next.push(segment);
-        } else if segment.start < cut_start && segment.end > cut_end {
-            let mut tail = segment.clone();
-            let old_start = tail.start;
-            segment.end = cut_start;
-            segment.fade_out = 0.0;
-            tail.start = cut_end - shift;
-            tail.end -= shift;
-            tail.trim_start += cut_end - old_start;
-            tail.fade_in = 0.0;
+        } else if start < cut_start {
+            let tail = (end > cut_end).then(|| {
+                let mut tail = segment.split_tail(cut_end - start);
+                tail.set_start(cut_end - shift);
+                tail.set_end(end - shift);
+                tail
+            });
+            segment.set_end(cut_start);
+            segment.split_head();
             next.push(segment);
-            if tail.end > tail.start {
-                next.push(tail);
-            }
-        } else if segment.start < cut_start {
-            segment.end = cut_start;
-            segment.fade_out = 0.0;
-            next.push(segment);
+            next.extend(tail.filter(|tail| tail.end() > tail.start()));
         } else {
-            let old_start = segment.start;
-            segment.start = cut_end - shift;
-            segment.end = (segment.end - shift).max(segment.start);
-            segment.trim_start += cut_end - old_start;
-            segment.fade_in = 0.0;
-            if segment.end > segment.start {
-                next.push(segment);
+            let mut tail = segment.split_tail(cut_end - start);
+            let new_start = cut_end - shift;
+            tail.set_start(new_start);
+            tail.set_end((end - shift).max(new_start));
+            if tail.end() > tail.start() {
+                next.push(tail);
             }
         }
     }
@@ -1792,7 +1860,8 @@ fn ripple_delete_output_tracks(
     timeline
         .keyboard_segments
         .retain_mut(|segment| segment.ripple_delete(cut_start, cut_end, shift));
-    ripple_delete_audio_track(&mut timeline.audio_segments, cut_start, cut_end, shift);
+    ripple_delete_trimmed_track(&mut timeline.audio_segments, cut_start, cut_end, shift);
+    ripple_delete_trimmed_track(&mut timeline.video_segments, cut_start, cut_end, shift);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2061,6 +2130,7 @@ pub fn ripple_insert_output_tracks(
     ripple_track(&mut timeline.caption_segments, boundary, shift);
     ripple_keyboard_track(&mut timeline.keyboard_segments, boundary, shift);
     ripple_track(&mut timeline.audio_segments, boundary, shift);
+    ripple_track(&mut timeline.video_segments, boundary, shift);
     for segment in &mut timeline.mask_segments {
         if segment.start >= boundary {
             segment.start += shift;
@@ -2587,6 +2657,7 @@ pub fn ensure_timeline(project: &mut ProjectConfiguration, clip_display_duration
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             })
             .collect(),
         transitions: Vec::new(),
@@ -2600,6 +2671,7 @@ pub fn ensure_timeline(project: &mut ProjectConfiguration, clip_display_duration
         camera3d_segments: Vec::new(),
         style_segments: Vec::new(),
         image_segments: Vec::new(),
+        video_segments: Vec::new(),
         shape_segments: Vec::new(),
     });
     true
@@ -3042,6 +3114,12 @@ pub fn snap_split_time(
                 .iter()
                 .map(|segment| (segment.start, segment.end)),
         )
+        .chain(
+            timeline
+                .video_segments
+                .iter()
+                .map(|segment| (segment.start, segment.end)),
+        )
         .collect::<Vec<_>>()
     {
         consider(start);
@@ -3199,6 +3277,10 @@ pub fn set_clip_segment_timescale(
         segment.start += shift(segment.start);
         segment.end += shift(segment.end);
     }
+    for segment in &mut timeline.video_segments {
+        segment.start += shift(segment.start);
+        segment.end += shift(segment.end);
+    }
     for segment in &mut timeline.zoom_segments {
         segment.start += shift(segment.start);
         segment.end += shift(segment.end);
@@ -3297,7 +3379,7 @@ pub fn set_clip_volume(timeline: &mut TimelineConfiguration, index: usize, volum
         return false;
     };
     let volume = volume.clamp(0.0, 2.0);
-    if segment.volume() == volume {
+    if segment.user_volume() == volume {
         return false;
     }
     segment.volume = (volume != 1.0).then_some(volume);
@@ -3481,6 +3563,7 @@ pub fn merge_clip_segments(
     left.volume = settings.volume;
     left.hide_cursor = settings.hide_cursor;
     left.voice_eq = settings.voice_eq;
+    left.auto_gain_db = settings.auto_gain_db;
 
     // `transitionsAfterClipMerge`: the merged boundary's transition is gone,
     // everything past it shifts down one.
@@ -3498,6 +3581,8 @@ pub fn merge_clip_segments(
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+
+    use cap_project::auto_zoom::generate_zoom_segments_from_clicks;
 
     use super::*;
     use crate::editor_timeline::{SegmentDetail, TimelineModel};
@@ -5861,7 +5946,7 @@ mod tests {
         )];
         audio[0].trim_start = 1.0;
 
-        ripple_delete_audio_track(&mut audio, 3.0, 6.0, 2.0);
+        ripple_delete_trimmed_track(&mut audio, 3.0, 6.0, 2.0);
 
         assert_eq!((audio[0].start, audio[0].end), (4.0, 6.0));
         assert_eq!(audio[0].trim_start, 3.0);
@@ -6442,6 +6527,136 @@ pub fn insert_image_segment(
         .iter()
         .rposition(|item| item.start == start && item.track == track)
         .unwrap_or(0)
+}
+
+pub fn insert_video_segment(timeline: &mut TimelineConfiguration, segment: VideoSegment) -> usize {
+    let start = segment.start;
+    let track = segment.track;
+    timeline.video_segments.push(segment);
+    sort_lane_segments(&mut timeline.video_segments);
+    timeline
+        .video_segments
+        .iter()
+        .rposition(|item| item.start == start && item.track == track)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod video_segment_tests {
+    use super::*;
+
+    fn project() -> ProjectConfiguration {
+        serde_json::from_value(serde_json::json!({"timeline": {"zoomSegments":[],
+            "segments": [{"start":0,"end":20,"timescale":1}],
+            "videoSegments": [
+                {"start":2,"end":8,"track":0,"path":"content/videos/a/display.mp4","trimStart":1,"sourceDuration":20,"fadeIn":0.5,"fadeOut":0.5,"rotation":20},
+                {"start":4,"end":6,"track":1,"path":"content/videos/b/display.mp4","sourceDuration":2}
+            ]
+        }})).unwrap()
+    }
+
+    #[test]
+    fn split_keeps_trim_continuity_and_cuts_inner_fades() {
+        let mut project = project();
+        let timeline = project.timeline.as_mut().unwrap();
+        assert!(split_segment(timeline, TrackKind::Video, 0, 3.));
+        let (head, tail) = (&timeline.video_segments[0], &timeline.video_segments[1]);
+        assert_eq!((head.start, head.end, head.trim_start), (2., 5., 1.));
+        assert_eq!((tail.start, tail.end, tail.trim_start), (5., 8., 4.));
+        assert_eq!((head.fade_in, head.fade_out), (0.5, 0.));
+        assert_eq!((tail.fade_in, tail.fade_out), (0., 0.5));
+        assert_eq!(tail.path, "content/videos/a/display.mp4");
+        assert_eq!(tail.rotation, 20.);
+        assert!((head.source_time_at(5.) - tail.source_time_at(5.)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn start_edge_trim_moves_trim_start_and_never_before_the_source() {
+        let mut project = project();
+        let timeline = project.timeline.as_mut().unwrap();
+        assert!(set_segment_start(timeline, TrackKind::Video, 0, 3.5));
+        assert_eq!(timeline.video_segments[0].trim_start, 2.5);
+        assert!(set_segment_start(timeline, TrackKind::Video, 0, 1.5));
+        assert_eq!(timeline.video_segments[0].trim_start, 0.5);
+        let bounds = video_trim_start_bounds(
+            &timeline.video_segments[0],
+            DragBounds { min: 0., max: 7. },
+        );
+        assert_eq!(bounds.clamp(0.), 1.);
+    }
+
+    #[test]
+    fn end_edge_stops_at_the_end_of_the_source() {
+        let mut project = project();
+        let timeline = project.timeline.as_mut().unwrap();
+        let bounds = video_trim_end_bounds(
+            &timeline.video_segments[1],
+            DragBounds { min: 5., max: 30. },
+        );
+        assert_eq!(bounds.clamp(30.), 6.);
+        assert!(set_segment_end(timeline, TrackKind::Video, 0, 40.));
+        assert_eq!(timeline.video_segments[0].end, 21.);
+        assert!(move_segment(timeline, TrackKind::Video, 0, 3., 22.));
+        assert_eq!(timeline.video_segments[0].end, 22.);
+        timeline.video_segments[1].source_duration = 0.;
+        assert!(set_segment_end(timeline, TrackKind::Video, 1, 30.));
+        assert_eq!(timeline.video_segments[1].end, 30.);
+    }
+
+    #[test]
+    fn edits_undo_and_lane_delete_renumbers() {
+        let mut project = project();
+        let mut history = ProjectHistory::new(project.clone());
+        assert!(set_segment_start(
+            project.timeline.as_mut().unwrap(),
+            TrackKind::Video,
+            0,
+            4.
+        ));
+        history.record(&project);
+        let restored = history.undo().unwrap().timeline.as_ref().unwrap();
+        assert_eq!(restored.video_segments[0].start, 2.);
+        assert_eq!(restored.video_segments[0].trim_start, 1.);
+
+        let timeline = project.timeline.as_mut().unwrap();
+        assert_eq!(segment_count(timeline, TrackKind::Video), 2);
+        assert!(delete_track_lane(timeline, TrackKind::Video, 0));
+        assert_eq!(timeline.video_segments.len(), 1);
+        assert_eq!(timeline.video_segments[0].track, 0);
+        assert_eq!(timeline.video_segments[0].path, "content/videos/b/display.mp4");
+        assert!(delete_segments(timeline, TrackKind::Video, &[0]));
+        assert!(timeline.video_segments.is_empty());
+    }
+
+    #[test]
+    fn ripple_delete_keeps_the_picture_under_the_cut_edge() {
+        let mut project = project();
+        let timeline = project.timeline.as_mut().unwrap();
+        ripple_delete_trimmed_track(&mut timeline.video_segments, 3., 5., 2.);
+        let segments = &timeline.video_segments;
+        assert_eq!((segments[0].start, segments[0].end), (2., 3.));
+        assert_eq!(
+            (segments[1].start, segments[1].end, segments[1].trim_start),
+            (3., 6., 4.)
+        );
+    }
+
+    #[test]
+    fn inserted_video_reports_its_sorted_index() {
+        let mut project = project();
+        let timeline = project.timeline.as_mut().unwrap();
+        let index = insert_video_segment(
+            timeline,
+            VideoSegment {
+                start: 0.,
+                end: 1.,
+                track: 0,
+                ..Default::default()
+            },
+        );
+        assert_eq!(index, 0);
+        assert_eq!(timeline.video_segments[1].start, 2.);
+    }
 }
 
 #[cfg(test)]

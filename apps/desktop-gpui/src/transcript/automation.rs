@@ -2,19 +2,18 @@
 //! screenshots, perf runs and export checks. Actions: `open`, `seed:<words>`,
 //! `transcribe`, `select:<a>-<b>`, `delete`, `cleanup[:pauses]`, `fillers`,
 //! `pauses`, `cuts:<n>`, `search:<query>`, `seek:<seconds>`, `play`, `stop`,
-//! `wait:<ms>`, `scroll:<frames>`, `follow:<seconds>`, `undo`, `redo`,
+//! `wait:<ms>`, `undo`, `redo`,
 //! `hover-cut`, `restore`, `dump:<path>`.
 
 use std::time::{Duration, Instant};
 
-use gpui::{AsyncApp, WindowHandle, px};
+use gpui::{AsyncApp, WindowHandle};
 
 use super::WordSelection;
 use crate::editor_window::EditorWindow;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(1800);
-const FRAME: Duration = Duration::from_millis(16);
 
 fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
@@ -22,11 +21,6 @@ fn ms(duration: Duration) -> f64 {
 
 async fn sleep(cx: &AsyncApp, duration: Duration) {
     cx.background_executor().timer(duration).await;
-}
-
-fn draw(handle: WindowHandle<EditorWindow>, cx: &mut AsyncApp) -> f64 {
-    cx.update(|cx| crate::draw_bench::timed_draw(handle.into(), cx))
-        .map_or(f64::NAN, ms)
 }
 
 fn seeded_captions(words: usize, duration: f64) -> cap_project::CaptionsData {
@@ -259,42 +253,9 @@ pub(crate) async fn run(handle: WindowHandle<EditorWindow>, cx: &mut AsyncApp) {
                     started.elapsed().as_secs_f64()
                 );
             }
-            "scroll" => {
-                let frames: usize = argument.parse().unwrap_or(240);
-                let mut samples = Vec::with_capacity(frames);
-                for frame in 0..frames {
-                    sleep(cx, FRAME).await;
-                    handle
-                        .update(cx, |view, _, cx| {
-                            let delta = if (frame / 120) % 2 == 0 { 60. } else { -60. };
-                            view.transcript.list.scroll_by(px(delta));
-                            view.invalidate_transcript(cx);
-                        })
-                        .ok();
-                    samples.push(draw(handle, cx) * 1000.0);
-                }
-                crate::draw_bench::report("transcript-auto", "scroll draw", &mut samples);
-                continue;
-            }
-            "follow" => {
-                let seconds: f64 = argument.parse().unwrap_or(10.0);
-                let frames = (seconds * 60.0) as usize;
-                let mut samples = Vec::with_capacity(frames);
-                for _ in 0..frames {
-                    sleep(cx, FRAME).await;
-                    samples.push(draw(handle, cx) * 1000.0);
-                }
-                crate::draw_bench::report(
-                    "transcript-auto",
-                    "playback draw (transcript open)",
-                    &mut samples,
-                );
-                continue;
-            }
             _ => {}
         }
-        let draw_ms = draw(handle, cx);
-        println!("transcript-auto: {action} {action_ms:.2}ms + draw {draw_ms:.2}ms {detail}");
+        println!("transcript-auto: {action} {action_ms:.2}ms {detail}");
     }
 }
 

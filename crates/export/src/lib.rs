@@ -418,6 +418,7 @@ pub fn synthesize_default_timeline(
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             })
         })
         .collect();
@@ -429,6 +430,7 @@ pub fn synthesize_default_timeline(
             scene_segments: Vec::new(),
             style_segments: Vec::new(),
             image_segments: Vec::new(),
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
             mask_segments: Vec::new(),
             text_segments: Vec::new(),
@@ -481,6 +483,7 @@ pub fn make_cursor_only_project(mut project_config: ProjectConfiguration) -> Pro
         let duration = timeline.duration();
         timeline.mask_segments.clear();
         timeline.image_segments.clear();
+        timeline.video_segments.clear();
         timeline.shape_segments.clear();
         for style in &mut timeline.style_segments {
             if let Some(background) = style.overrides.background.as_mut() {

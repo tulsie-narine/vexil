@@ -2711,6 +2711,7 @@ mod tests {
                 scene_segments: Vec::new(),
                 style_segments,
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),
@@ -3219,6 +3220,7 @@ mod tests {
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             },
             TimelineSegment {
                 recording_clip: 0,
@@ -3230,6 +3232,7 @@ mod tests {
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             },
         ];
         config.transitions = vec![ClipTransition {
@@ -3741,6 +3744,7 @@ mod tests {
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             }];
             let cursor = CursorEvents {
                 moves: vec![
@@ -4119,6 +4123,7 @@ mod tests {
                 volume: None,
                 hide_cursor: None,
                 voice_eq: None,
+                auto_gain_db: None,
             });
         }
         project
@@ -4827,12 +4832,14 @@ mod tests {
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             }],
             transitions: vec![],
             zoom_segments: vec![],
             scene_segments: vec![],
             style_segments: vec![],
             image_segments: vec![],
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
             mask_segments: vec![],
             text_segments: vec![],
@@ -4890,6 +4897,7 @@ mod tests {
                     hide_cursor: None,
                     voice_eq: None,
                     volume: None,
+                    auto_gain_db: None,
                 },
                 TimelineSegment {
                     recording_clip: 0,
@@ -4901,6 +4909,7 @@ mod tests {
                     hide_cursor: None,
                     voice_eq: None,
                     volume: None,
+                    auto_gain_db: None,
                 },
             ],
             transitions: vec![ClipTransition {
@@ -4912,6 +4921,7 @@ mod tests {
             scene_segments: Vec::new(),
             style_segments: Vec::new(),
             image_segments: Vec::new(),
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
             mask_segments: Vec::new(),
             text_segments: Vec::new(),

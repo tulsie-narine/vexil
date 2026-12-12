@@ -929,6 +929,7 @@ pub struct SidebarState {
     /// Guards the file-picker task: `runModal` spins its own run loop and a
     /// second panel would stack on the first.
     pub(crate) picking_image: bool,
+    pub(crate) importing_video: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     picker_task: Option<gpui::Task<()>>,
 }
 
@@ -986,6 +987,7 @@ impl SidebarState {
             desktop_background: None,
             importing_desktop: false,
             picking_image: false,
+            importing_video: None,
             picker_task: None,
         }
     }
@@ -1388,7 +1390,7 @@ impl EditorWindow {
                 .timeline
                 .as_ref()
                 .and_then(|timeline| timeline.segments.get(index))
-                .map_or(100., |segment| (segment.volume() * 100.) as f32),
+                .map_or(100., |segment| (segment.user_volume() * 100.) as f32),
             SliderKey::Cursor(slider) => slider.read(&project),
             SliderKey::Caption(slider) => slider.read(&project),
             SliderKey::Keyboard(slider) => slider.read(&project),
@@ -1654,21 +1656,6 @@ impl EditorWindow {
         {
             return;
         }
-        self.apply_slider(slider, value, window, cx);
-    }
-
-    pub(crate) fn bench_slider_press(&mut self, slider: SliderKey) {
-        let history = &mut self.history;
-        self.sidebar.slider_drag.begin(slider, || history.pause());
-    }
-
-    pub(crate) fn bench_slider_move(
-        &mut self,
-        slider: SliderKey,
-        value: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
         self.apply_slider(slider, value, window, cx);
     }
 

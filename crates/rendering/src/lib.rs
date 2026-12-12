@@ -95,7 +95,7 @@ pub use frame_windows::FrameWindows;
 pub use layers::keycaps;
 pub use layers::{
     BackgroundTextureCache, CaptionFrameBox, clean_background_path, drawn_caption_id,
-    last_caption_center, new_font_system,
+    last_caption_center, new_font_system, VideoOverlayMode,
 };
 pub use managed_segment::{
     ManagedRecordingSegmentDecoders, ManagedSegmentDecoderStatus, ManagedSegmentStopHandles,
@@ -1198,6 +1198,8 @@ pub enum RenderingError {
         "Export stopped because frame {frame_number} was lost while rendering. Try exporting again."
     )]
     ExportFrameLost { frame_number: u32 },
+    #[error("Export stopped because the overlay video {path} could not be decoded: {reason}")]
+    OverlayVideoFailed { path: String, reason: String },
 }
 
 impl RenderingError {
@@ -1326,6 +1328,7 @@ pub(crate) fn export_may_need_layer_filters(
             keyboard_segments: _,
             audio_segments: _,
             image_segments: _,
+            video_segments: _,
             shape_segments: _,
         } = timeline;
         !zoom_segments.is_empty()
@@ -7841,6 +7844,244 @@ mod style_image_tests {
         }
     }
 
+    fn write_two_colour_video(path: &std::path::Path) {
+        ffmpeg::init().unwrap();
+        let codec = ffmpeg::encoder::find(ffmpeg::codec::Id::H264).expect("H.264 encoder");
+        let mut output = ffmpeg::format::output_as(path, "mp4").unwrap();
+        let global_header = output
+            .format()
+            .flags()
+            .contains(ffmpeg::format::Flags::GLOBAL_HEADER);
+        let (stream_index, mut encoder) = {
+            let mut stream = output.add_stream(codec).unwrap();
+            let stream_index = stream.index();
+            stream.set_time_base((1, 30));
+            stream.set_rate((30, 1));
+            stream.set_avg_frame_rate((30, 1));
+            let mut encoder = ffmpeg::codec::context::Context::new_with_codec(codec)
+                .encoder()
+                .video()
+                .unwrap();
+            encoder.set_width(64);
+            encoder.set_height(48);
+            encoder.set_format(ffmpeg::format::Pixel::YUV420P);
+            encoder.set_frame_rate(Some((30, 1)));
+            encoder.set_time_base((1, 30));
+            if global_header {
+                encoder.set_flags(ffmpeg::codec::Flags::GLOBAL_HEADER);
+            }
+            stream.set_parameters(&encoder);
+            let encoder = encoder.open_as(codec).unwrap();
+            stream.set_parameters(&encoder);
+            (stream_index, encoder)
+        };
+        output.write_header().unwrap();
+        let output_time_base = output.stream(stream_index).unwrap().time_base();
+        let mut frame = ffmpeg::frame::Video::new(ffmpeg::format::Pixel::YUV420P, 64, 48);
+        let mut packet = ffmpeg::Packet::empty();
+        let mut drain = |encoder: &mut ffmpeg::codec::encoder::video::Encoder,
+                         output: &mut ffmpeg::format::context::Output| {
+            while encoder.receive_packet(&mut packet).is_ok() {
+                packet.set_stream(stream_index);
+                packet.rescale_ts(encoder.time_base(), output_time_base);
+                packet.write_interleaved(output).unwrap();
+            }
+        };
+        for pts in 0..45 {
+            let (y, u, v) = if pts < 15 { (63, 102, 240) } else { (173, 42, 26) };
+            frame.data_mut(0).fill(y);
+            frame.data_mut(1).fill(u);
+            frame.data_mut(2).fill(v);
+            frame.set_pts(Some(pts));
+            encoder.send_frame(&frame).unwrap();
+            drain(&mut encoder, &mut output);
+        }
+        encoder.send_eof().unwrap();
+        drain(&mut encoder, &mut output);
+        output.write_trailer().unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn video_overlays_follow_trim_and_match_between_still_and_export() {
+        let instance = create_wgpu_instance_sync();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("graphics adapter");
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("graphics device");
+        let mut recording_meta: RecordingMeta = serde_json::from_value(serde_json::json!({
+            "pretty_name": "video-overlay-test",
+            "display": { "path": "display.mp4", "fps": 60 },
+            "camera": null, "audio": null, "cursor": null
+        }))
+        .expect("metadata");
+        let directory = std::env::temp_dir().join(format!(
+            "cap-video-overlay-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(directory.join("content/videos/a")).expect("video directory");
+        write_two_colour_video(&directory.join("content/videos/a/display.mp4"));
+        recording_meta.project_path = directory.clone();
+        let constants = RenderVideoConstants {
+            adapter_name: adapter.get_info().name,
+            _instance: instance,
+            _adapter: adapter,
+            device,
+            queue,
+            options: RenderOptions {
+                screen_size: XY::new(160, 90),
+                camera_size: None,
+                preserve_screen_alpha: false,
+            },
+            meta: recording_meta
+                .studio_meta()
+                .expect("studio metadata")
+                .clone(),
+            recording_meta,
+            frozen_recorded_cursors: None,
+            project_styles: ProjectStyleCache::default(),
+            camera_picture: Default::default(),
+            audio_levels: Default::default(),
+            background_textures: Arc::new(BackgroundTextureCache::default()),
+            is_software_adapter: false,
+        };
+        let mut project = ProjectConfiguration::default();
+        project.background.shadow = 0.0;
+        project.background.source = BackgroundSource::Color {
+            value: [0, 0, 255],
+            alpha: 255,
+        };
+        let mut timeline: cap_project::TimelineConfiguration =
+            serde_json::from_value(serde_json::json!({ "segments": [], "zoomSegments": [] }))
+                .expect("timeline");
+        let video = cap_project::VideoSegment {
+            start: 0.5,
+            end: 1.4,
+            path: "content/videos/a/display.mp4".to_string(),
+            fps: 30,
+            source_duration: 1.5,
+            source_size: XY::new(64, 48),
+            center: XY::new(0.25, 0.5),
+            size: XY::new(0.2, 0.4),
+            ..Default::default()
+        };
+        timeline.video_segments.push(video.clone());
+        timeline.video_segments.push(cap_project::VideoSegment {
+            track: 1,
+            trim_start: 0.5,
+            center: XY::new(0.75, 0.5),
+            ..video
+        });
+        project.timeline = Some(timeline);
+        let cursor = CursorEvents::default();
+        let frames = DecodedSegmentFrames {
+            screen_size: XY::new(160, 90),
+            screen_frame: Some(DecodedFrame::new(
+                [0, 0, 255, 255].repeat(160 * 90),
+                160,
+                90,
+            )),
+            camera_frame: None,
+            segment_time: 0.0,
+            recording_time: 0.0,
+            segment_has_camera: false,
+            display_placeholder: false,
+        };
+        let zoom = ZoomTransformTimeline::from_project(&project, &cursor, 3.0, XY::new(160, 90));
+        let mut layers = RendererLayers::new(&constants.device, &constants.queue);
+        let mut renderer = FrameRenderer::new(&constants);
+        let shared_project = Arc::new(project.clone());
+        let pixel = |frame: &RenderedFrame, x: usize, y: usize| {
+            let offset = y * frame.padded_bytes_per_row as usize + x * 4;
+            <[u8; 4]>::try_from(&frame.data[offset..offset + 4]).expect("pixel")
+        };
+        let red = |[r, g, b, _]: [u8; 4]| r > 180 && g < 90 && b < 90;
+        let green = |[r, g, b, _]: [u8; 4]| g > 180 && r < 90 && b < 90;
+        for frame_number in [20, 36, 40, 84] {
+            let uniforms = ProjectUniforms::new(
+                &constants,
+                &shared_project,
+                frame_number,
+                60,
+                XY::new(160, 90),
+                &cursor,
+                &frames,
+                3.0,
+                &zoom,
+            );
+            layers.set_video_overlay_mode(VideoOverlayMode::Still);
+            let still = renderer
+                .render_immediate(frames.clone(), uniforms.clone(), &cursor, true, &mut layers)
+                .await
+                .expect("still frame");
+            let active = (30..84).contains(&frame_number);
+            let (left, right) = (pixel(&still, 40, 45), pixel(&still, 120, 45));
+            if active {
+                assert!(red(left), "frame {frame_number}: left {left:?}");
+                assert!(green(right), "frame {frame_number}: right {right:?}");
+            } else {
+                assert_eq!(left, [0, 0, 255, 255]);
+                assert_eq!(right, [0, 0, 255, 255]);
+            }
+            assert_eq!(pixel(&still, 2, 2), [0, 0, 255, 255]);
+            layers.set_video_overlay_mode(VideoOverlayMode::Export);
+            let export = match renderer
+                .render(frames.clone(), uniforms, &cursor, true, &mut layers)
+                .await
+                .expect("export render")
+            {
+                Some(frame) => frame,
+                None => renderer
+                    .flush_pipeline()
+                    .await
+                    .expect("queued export")
+                    .expect("export frame"),
+            };
+            assert_eq!(export.data, still.data);
+        }
+
+        let mut realtime_layers = RendererLayers::new(&constants.device, &constants.queue);
+        realtime_layers.set_video_overlay_mode(VideoOverlayMode::Realtime);
+        let uniforms = ProjectUniforms::new(
+            &constants,
+            &shared_project,
+            40,
+            60,
+            XY::new(160, 90),
+            &cursor,
+            &frames,
+            3.0,
+            &zoom,
+        );
+        let mut shown = false;
+        for _ in 0..200 {
+            let frame = renderer
+                .render_immediate(
+                    frames.clone(),
+                    uniforms.clone(),
+                    &cursor,
+                    true,
+                    &mut realtime_layers,
+                )
+                .await
+                .expect("realtime frame");
+            if red(pixel(&frame, 40, 45)) && green(pixel(&frame, 120, 45)) {
+                shown = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(shown, "realtime overlay never appeared");
+        std::fs::remove_dir_all(directory).ok();
+    }
+
     #[tokio::test]
     async fn timed_styles_and_images_share_preview_and_export_canvas() {
         let instance = create_wgpu_instance_sync();
@@ -10075,6 +10316,7 @@ pub struct RendererLayers {
     camera_blur_init_failed: bool,
     camera_blur_unavailable: bool,
     realtime_camera_effects: bool,
+    video_overlay_mode: layers::VideoOverlayMode,
     /// The camera picture the camera layers last showed. A replaced picture
     /// arrives at the same recording time as the old one, which the layers
     /// would otherwise take for the frame they already have.
@@ -10292,6 +10534,11 @@ impl RendererLayers {
         composite_pipelines: CompositePipelines,
     ) -> Self {
         let layers_phase = readiness::Phase::start("layers.new");
+        let video_overlay_mode = if matches!(composite_pipelines, CompositePipelines::Export(..)) {
+            layers::VideoOverlayMode::Export
+        } else {
+            layers::VideoOverlayMode::Still
+        };
         let layers = with_layer_scope(device, |scope| {
             let background = scope
                 .spawn(|| readiness::measure("layers.background", || BackgroundLayer::new(device)));
@@ -10391,6 +10638,7 @@ impl RendererLayers {
                 camera_blur_init_failed: false,
                 camera_blur_unavailable: false,
                 realtime_camera_effects: false,
+                video_overlay_mode,
                 camera_picture_shown: None,
                 #[cfg(test)]
                 split_layer_passes: false,
@@ -10473,6 +10721,10 @@ impl RendererLayers {
     /// frame composites with the newest finished mask, refined against that
     /// frame. Seeks still wait for an exact mask. Exports keep the default,
     /// where every frame waits for its own mask.
+    pub fn set_video_overlay_mode(&mut self, mode: layers::VideoOverlayMode) {
+        self.video_overlay_mode = mode;
+    }
+
     pub fn set_realtime_camera_effects(&mut self, realtime: bool) {
         self.realtime_camera_effects = realtime;
         if let Some(processor) = &mut self.camera_blur_processor {
@@ -10759,6 +11011,10 @@ impl RendererLayers {
         self.prepare_audio_visualizer(constants, uniforms);
 
         if let Some(overlays) = &mut self.overlays {
+            overlays
+                .videos
+                .prepare(constants, uniforms, self.video_overlay_mode)
+                .await?;
             overlays.images.prepare(constants, uniforms).await;
             overlays.shapes.prepare(
                 &constants.device,
@@ -10854,7 +11110,7 @@ impl RendererLayers {
             segment_frames,
             &mut timings,
         ))
-        .await;
+        .await?;
         Ok(timings)
     }
 
@@ -10989,11 +11245,15 @@ impl RendererLayers {
         uniforms: &ProjectUniforms,
         segment_frames: &DecodedSegmentFrames,
         timings: &mut FrameRenderStageTimings,
-    ) {
+    ) -> Result<(), RenderingError> {
         self.prepare_audio_visualizer(constants, uniforms);
 
         if let Some(overlays) = &mut self.overlays {
             let start = Instant::now();
+            overlays
+                .videos
+                .prepare(constants, uniforms, self.video_overlay_mode)
+                .await?;
             overlays.images.prepare(constants, uniforms).await;
             overlays.shapes.prepare(
                 &constants.device,
@@ -11034,6 +11294,7 @@ impl RendererLayers {
         }
 
         self.camera3d.prepare(&constants.queue, uniforms);
+        Ok(())
     }
 
     pub fn render(
@@ -11404,6 +11665,12 @@ impl RendererLayers {
             }
 
             if let Some(overlays) = self.overlays.as_ref().filter(|_| parts.overlays) {
+                if render_display && overlays.videos.has_content() {
+                    overlays
+                        .videos
+                        .render(passes.pass(session.current_texture_view(), load));
+                }
+
                 if render_display && overlays.images.has_content() {
                     overlays
                         .images
@@ -11423,6 +11690,11 @@ impl RendererLayers {
                 }
             }
         } else if let Some(overlays) = &self.overlays {
+            if parts.overlays && render_display && overlays.videos.has_content() {
+                overlays
+                    .videos
+                    .render(passes.pass(session.current_texture_view(), load));
+            }
             for overlay in uniforms.project.overlay_tracks().into_iter().rev() {
                 match overlay.kind {
                     OverlayTrackKind::Mask if parts.masks => {

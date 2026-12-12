@@ -292,7 +292,7 @@ impl AudioRenderer {
             let joins = crate::join_fade::hard_cut_joins(timeline, Self::SAMPLE_RATE);
             crate::join_fade::apply_join_fades(&mut buf, frame_start, &joins);
 
-            if !self.music.is_empty() && !timeline.audio_segments.is_empty() {
+            if !self.music.is_empty() && timeline.has_timeline_audio() {
                 mix_music(&self.music, timeline, frame_start, written, &mut buf);
             }
             if let Some(input_sounds) = &self.input_sounds {
@@ -983,6 +983,56 @@ pub(crate) fn segment_voice_tone(segment: &TimelineSegment) -> Option<VoiceToneS
     settings.is_active().then_some(settings)
 }
 
+pub(crate) fn clip_audio_offsets(project: &ProjectConfiguration, clip_index: u32) -> ClipOffsets {
+    project
+        .clips
+        .iter()
+        .find(|clip| clip.index == clip_index)
+        .map(|clip| clip.offsets)
+        .unwrap_or_default()
+}
+
+fn track_offset_samples(track: &AudioSegmentTrack, offsets: &ClipOffsets) -> isize {
+    (track.offset(offsets) * AudioRenderer::SAMPLE_RATE as f32).round() as isize
+}
+
+pub(crate) fn clip_track_samples(tracks: &[AudioSegmentTrack], offsets: &ClipOffsets) -> usize {
+    tracks
+        .iter()
+        .map(|track| {
+            let available =
+                track.data().sample_count() as isize - track_offset_samples(track, offsets);
+            available.max(0) as usize
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+pub(crate) fn clip_renderer_tracks<'a>(
+    tracks: &'a [AudioSegmentTrack],
+    project: &ProjectConfiguration,
+    offsets: &ClipOffsets,
+) -> Vec<AudioRendererTrack<'a, DecodedAudio>> {
+    tracks
+        .iter()
+        .map(|track| AudioRendererTrack {
+            data: track.data().as_ref(),
+            gain: if project.audio.mute {
+                f32::NEG_INFINITY
+            } else {
+                let gain = track.gain(&project.audio);
+                if gain < -30.0 {
+                    f32::NEG_INFINITY
+                } else {
+                    gain
+                }
+            },
+            stereo_mode: track.stereo_mode(&project.audio),
+            offset: track_offset_samples(track, offsets),
+        })
+        .collect()
+}
+
 fn render_audio_data_chunk(
     clip: ClipAudio<'_>,
     project: &ProjectConfiguration,
@@ -1002,46 +1052,15 @@ fn render_audio_data_chunk(
         return 0;
     }
 
-    let offsets = project
-        .clips
-        .iter()
-        .find(|clip| clip.index == cursor.clip_index)
-        .map(|clip| clip.offsets)
-        .unwrap_or_default();
-    let max_samples = tracks
-        .iter()
-        .map(|track| {
-            let track_offset_samples =
-                (track.offset(&offsets) * AudioRenderer::SAMPLE_RATE as f32).round() as isize;
-            let available = track.data().sample_count() as isize - track_offset_samples;
-            available.max(0) as usize
-        })
-        .max()
-        .unwrap_or(0);
+    let offsets = clip_audio_offsets(project, cursor.clip_index);
+    let max_samples = clip_track_samples(tracks, &offsets);
 
     if cursor.samples >= max_samples {
         return 0;
     }
 
     let samples = samples.min(max_samples - cursor.samples);
-    let track_datas = tracks
-        .iter()
-        .map(|track| AudioRendererTrack {
-            data: track.data().as_ref(),
-            gain: if project.audio.mute {
-                f32::NEG_INFINITY
-            } else {
-                let gain = track.gain(&project.audio);
-                if gain < -30.0 {
-                    f32::NEG_INFINITY
-                } else {
-                    gain
-                }
-            },
-            stereo_mode: track.stereo_mode(&project.audio),
-            offset: (track.offset(&offsets) * AudioRenderer::SAMPLE_RATE as f32).round() as isize,
-        })
-        .collect::<Vec<_>>();
+    let track_datas = clip_renderer_tracks(tracks, project, &offsets);
 
     let isolation =
         (project.audio.improve && !project.audio.mute).then_some(project.audio.isolation);
@@ -1482,7 +1501,7 @@ fn mix_music(
     let frame_end = frame_start + samples as i64;
     let mut mixed = vec![false; samples];
 
-    for segment in &timeline.audio_segments {
+    for segment in timeline.timeline_audio_clips() {
         if !segment.enabled || segment.end <= segment.start {
             continue;
         }
@@ -1492,7 +1511,7 @@ fn mix_music(
             continue;
         }
 
-        let Some(data) = music.get(&segment.path) else {
+        let Some(data) = music.get(segment.path) else {
             continue;
         };
 
@@ -2210,6 +2229,7 @@ fn audio_project_key(project: &ProjectConfiguration) -> Option<Vec<u8>> {
         markers: _,
         audio_visuals: _,
         camera_picture: _,
+        magic_wand: _,
     } = project;
     let timeline = timeline.as_ref().map(|timeline| {
         let TimelineConfiguration {
@@ -2224,9 +2244,26 @@ fn audio_project_key(project: &ProjectConfiguration) -> Option<Vec<u8>> {
             audio_segments,
             style_segments: _,
             image_segments: _,
+            video_segments,
             shape_segments: _,
             camera3d_segments: _,
         } = timeline;
+        let video_audio = video_segments
+            .iter()
+            .map(|segment| {
+                (
+                    &segment.audio_path,
+                    segment.start,
+                    segment.end,
+                    segment.trim_start,
+                    segment.volume_db,
+                    segment.fade_in,
+                    segment.fade_out,
+                    segment.enabled,
+                    segment.muted,
+                )
+            })
+            .collect::<Vec<_>>();
         let segments = segments
             .iter()
             .map(|segment| cap_project::TimelineSegment {
@@ -2239,6 +2276,7 @@ fn audio_project_key(project: &ProjectConfiguration) -> Option<Vec<u8>> {
             segments,
             transitions,
             audio_segments,
+            video_audio,
             timeline.hold_windows(),
         )
     });
@@ -3797,6 +3835,7 @@ mod tests {
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     },
                     TimelineSegment {
                         recording_clip: 0,
@@ -3808,6 +3847,7 @@ mod tests {
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     },
                     TimelineSegment {
                         recording_clip: 0,
@@ -3819,6 +3859,7 @@ mod tests {
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     },
                     TimelineSegment {
                         recording_clip: 1,
@@ -3830,6 +3871,7 @@ mod tests {
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     },
                     TimelineSegment {
                         recording_clip: 1,
@@ -3841,6 +3883,7 @@ mod tests {
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     },
                     TimelineSegment {
                         recording_clip: 1,
@@ -3852,6 +3895,7 @@ mod tests {
                         hide_cursor: None,
                         voice_eq: None,
                         volume: None,
+                        auto_gain_db: None,
                     },
                 ],
                 transitions: Vec::new(),
@@ -3859,6 +3903,7 @@ mod tests {
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),
@@ -4070,6 +4115,7 @@ mod tests {
                     scene_segments: Vec::new(),
                     style_segments: Vec::new(),
                     image_segments: Vec::new(),
+                    video_segments: Vec::new(),
                     shape_segments: Vec::new(),
                     mask_segments: Vec::new(),
                     text_segments: Vec::new(),
@@ -4207,8 +4253,17 @@ mod tests {
                 segment(0, 2.0, 3.0, 1.0),
             ],
         );
-        for volume in [0.0, 0.5, 2.0] {
-            project.timeline.as_mut().unwrap().segments[1].volume = Some(volume);
+        for (user_volume, auto_gain_db) in [
+            (0.0, None),
+            (0.5, None),
+            (2.0, None),
+            (0.5, Some(6.0)),
+            (1.0, Some(-6.0)),
+        ] {
+            let clip = &mut project.timeline.as_mut().unwrap().segments[1];
+            clip.volume = Some(user_volume);
+            clip.auto_gain_db = auto_gain_db;
+            let volume = clip.volume();
             renderer.set_playhead(0.0, &project);
             let exported = render_export_audio(&mut renderer, &project, 30, 90);
             for (second, value) in [
@@ -4361,6 +4416,7 @@ mod tests {
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),
@@ -4390,6 +4446,7 @@ mod tests {
             hide_cursor: None,
             voice_eq: None,
             volume: None,
+            auto_gain_db: None,
         }
     }
 
@@ -4479,6 +4536,7 @@ mod tests {
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),
@@ -4718,6 +4776,7 @@ mod tests {
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),
@@ -4761,6 +4820,7 @@ mod tests {
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),
@@ -4906,6 +4966,7 @@ mod tests {
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),
@@ -5013,6 +5074,42 @@ mod tests {
         let mut out = [1.5, -1.5].repeat(4);
         mix_music(&music, project.timeline.as_ref().unwrap(), 0, 4, &mut out);
         assert_eq!(out, [1.0, -1.0, 1.0, -1.0, 1.5, -1.5, 1.5, -1.5]);
+    }
+
+    #[test]
+    fn overlay_video_audio_mixes_unless_muted() {
+        let music: MusicTracks = [(
+            "v/audio.ogg".to_string(),
+            Arc::new(AudioData::from_raw_f32(
+                vec![0.1, -0.1, 0.2, -0.2, 0.3, -0.3, 0.4, -0.4],
+                2,
+            )),
+        )]
+        .into_iter()
+        .collect();
+        let sample = 1.0 / f64::from(AudioData::SAMPLE_RATE);
+        let mut project = music_project(Vec::new());
+        project
+            .timeline
+            .as_mut()
+            .unwrap()
+            .video_segments
+            .push(cap_project::VideoSegment {
+                start: sample,
+                end: 3.0 * sample,
+                trim_start: 2.0 * sample,
+                path: "v/display.mp4".to_string(),
+                audio_path: Some("v/audio.ogg".to_string()),
+                ..Default::default()
+            });
+        let mut out = vec![0.0; 8];
+        mix_music(&music, project.timeline.as_ref().unwrap(), 0, 4, &mut out);
+        assert_eq!(out, [0.0, 0.0, 0.3, -0.3, 0.4, -0.4, 0.0, 0.0]);
+
+        project.timeline.as_mut().unwrap().video_segments[0].muted = true;
+        let mut out = vec![0.0; 8];
+        mix_music(&music, project.timeline.as_ref().unwrap(), 0, 4, &mut out);
+        assert_eq!(out, [0.0; 8]);
     }
 
     #[test]
@@ -5390,6 +5487,7 @@ mod tests {
                     scene_segments: Vec::new(),
                     style_segments: Vec::new(),
                     image_segments: Vec::new(),
+                    video_segments: Vec::new(),
                     shape_segments: Vec::new(),
                     mask_segments: Vec::new(),
                     text_segments: Vec::new(),

@@ -1,6 +1,7 @@
 mod audio;
 mod audio_levels;
 mod audio_output;
+mod auto_enhance;
 mod completed_audio;
 mod editor;
 mod editor_instance;
@@ -26,6 +27,7 @@ pub use audio::{
     AudioRenderer, AudioSegment, MusicTracks, release_playback_audio_caches, voice_eq_filters,
 };
 pub use audio_levels::compute_audio_levels;
+pub use auto_enhance::measure_clip_loudness;
 #[cfg(feature = "test-hooks")]
 pub use audio_output::OfflineAudioSink;
 #[cfg(target_os = "linux")]

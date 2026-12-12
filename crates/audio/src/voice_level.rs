@@ -101,7 +101,11 @@ impl VoiceProfile {
     }
 }
 
-fn measure(samples: &[f32], channels: u16, processing: &str) -> Result<Option<f32>, ffmpeg::Error> {
+pub(crate) fn measure(
+    samples: &[f32],
+    channels: u16,
+    processing: &str,
+) -> Result<Option<f32>, ffmpeg::Error> {
     let mut filter = VoiceFilter::new(
         channels,
         &format!("{processing},ebur128=metadata=1:framelog=verbose"),

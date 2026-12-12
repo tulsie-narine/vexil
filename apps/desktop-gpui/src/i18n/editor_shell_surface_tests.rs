@@ -22,9 +22,7 @@ pub(super) fn is_editor_shell_surface_key(key: &str) -> bool {
 }
 
 const FORMATTED: &[&str] = &[
-    "editor.window.frame_image.capture_name",
     "editor.window.frame_image.failed",
-    "editor.window.frame_image.words_copied",
     "editor.tabs.keyboard.type_keys_summary",
     "editor.transcript.captions_save_failed",
     "editor.transcript.fillers.remove_all",
@@ -41,7 +39,6 @@ const FORMATTED: &[&str] = &[
     "editor.markers.default_name",
     "editor.markers.hidden",
     "editor.markers.stack",
-    "editor.clips.append_error",
     "editor.clips.clip",
     "editor.clips.count",
     "editor.clips.error.cannot_decode",
@@ -50,9 +47,7 @@ const FORMATTED: &[&str] = &[
     "editor.clips.error.source_failed",
     "editor.clips.error.unsupported_video",
     "editor.clips.import_error",
-    "editor.clips.prepare_controls_failed",
     "editor.clips.removed_media",
-    "editor.clips.save_before_recording_failed",
     "editor.clips.split",
     "editor.export.estimate.gigabytes",
     "editor.export.estimate.gigabytes_range",
@@ -104,6 +99,7 @@ const FORMATTED: &[&str] = &[
     "ui.selection.style",
     "ui.selection.text_segments",
     "ui.selection.three_d",
+    "ui.selection.video",
     "ui.selection.zoom",
     "ui.selection.zoom_all",
     "ui.selection.zoom_some",
@@ -209,7 +205,6 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             "Screen is locked while a zoom is active",
         ),
         (tr::editor::canvas::text_item(), "Text"),
-        (tr::editor::clips::append_error_title(), "Recording error"),
         (
             tr::editor::clips::empty_description(),
             "Record or import a clip and it will show up here.",
@@ -271,7 +266,6 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         (tr::editor::clips::importing(), "Importing…"),
         (tr::editor::clips::mp4_filter(), "MP4 video"),
         (tr::editor::clips::record(), "Record"),
-        (tr::editor::clips::record_new(), "Record a new clip"),
         (tr::editor::side_panel::style(), "Style"),
         (tr::editor::clips::title(), "Clips"),
         (
@@ -308,24 +302,14 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             "Exports as a transparent MOV. Files are large and best for compositing or editing.",
         ),
         (tr::editor::export::back(), "Back to editor"),
-        (tr::editor::export::cta::cancel_sign_in(), "Cancel sign in"),
         (tr::editor::export::cta::clipboard(), "Export to clipboard"),
-        (
-            tr::editor::export::cta::create_link(),
-            "Create shareable link",
-        ),
         (tr::editor::export::cta::file(), "Export to file"),
-        (tr::editor::export::cta::reupload(), "Reupload to same link"),
-        (tr::editor::export::cta::sign_in(), "Sign in to share"),
         (tr::editor::export::destination::clipboard(), "Clipboard"),
         (tr::editor::export::destination::file(), "File"),
-        (tr::editor::export::destination::link(), "Shareable link"),
-        (tr::editor::export::done::copy_link(), "Copy link"),
         (
             tr::editor::export::done::instant_hint(),
             "Use Instant mode for your next recording if you want a link the moment you stop.",
         ),
-        (tr::editor::export::done::link_copied(), "Link copied"),
         (tr::editor::export::done::open_file(), "Open file"),
         (tr::editor::export::done::copy_file(), "Copy to clipboard"),
         (tr::editor::window::looks::launch_day(), "Launch day"),
@@ -428,38 +412,13 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             tr::editor::export::tracks::separate_description(),
             "Screen, camera and audio, each as its own file",
         ),
-        (tr::editor::export::done::open_link(), "Open link"),
         (tr::editor::export::done::retry_copy(), "Retry copy"),
-        (
-            tr::editor::export::done::reuploaded(),
-            "Your latest edit is ready at the same link",
-        ),
-        (
-            tr::editor::export::done::uploaded(),
-            "Your Cap has been uploaded successfully",
-        ),
         (tr::editor::export::estimate::under_megabyte(), "< 1 MB"),
         (tr::editor::export::estimate::under_second(), "< 1s"),
-        (
-            tr::editor::export::existing_link_description(),
-            "Reupload replaces the video at this link with your latest edit. Everyone with the link will see the updated version.",
-        ),
-        (
-            tr::editor::export::existing_link_title(),
-            "Update your existing link",
-        ),
         (tr::editor::export::failed(), "Export failed"),
         (
             tr::editor::export::generating_preview(),
             "Generating preview…",
-        ),
-        (
-            tr::editor::export::link_unavailable_cursor(),
-            "Cursor-only exports can only be saved to a file or clipboard.",
-        ),
-        (
-            tr::editor::export::link_unavailable_transparent(),
-            "Transparent exports can only be saved to a file or clipboard.",
         ),
         (
             tr::editor::export::optimize::description(),
@@ -471,7 +430,6 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             "Sharpens text and fine detail when your recording is zoomed in or scaled down. Exports can take longer.",
         ),
         (tr::editor::export::enhance::title(), "Enhance quality"),
-        (tr::editor::export::organization(), "Organization"),
         (
             tr::editor::export::phase::clipboard_failed(),
             "Export complete; clipboard copy failed",
@@ -492,26 +450,10 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             "Rendering video",
         ),
         (
-            tr::editor::export::phase::reupload_complete(),
-            "Reupload complete",
-        ),
-        (
-            tr::editor::export::phase::reuploading(),
-            "Reuploading to your link",
-        ),
-        (
             tr::editor::export::phase::saving_to_file(),
             "Saving to file",
         ),
         (tr::editor::export::phase::starting(), "Preparing export"),
-        (
-            tr::editor::export::phase::upload_complete(),
-            "Upload complete",
-        ),
-        (
-            tr::editor::export::phase::uploading(),
-            "Creating shareable link",
-        ),
         (tr::editor::export::preview(), "Preview"),
         (
             tr::editor::export::preview_info(),
@@ -535,24 +477,11 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             tr::editor::export::resources::title(),
             "Check export resources",
         ),
-        (tr::editor::export::reupload(), "Reupload"),
-        (
-            tr::editor::export::reupload_tooltip(),
-            "Upload your latest edit to the same link",
-        ),
-        (
-            tr::editor::export::reupload_transparent(),
-            "Share links require a background without transparency",
-        ),
         (tr::editor::export::section::destination(), "Destination"),
         (tr::editor::export::section::format(), "Format"),
         (tr::editor::export::section::frame_rate(), "Frame rate"),
         (tr::editor::export::section::quality(), "Quality"),
         (tr::editor::export::section::resolution(), "Resolution"),
-        (
-            tr::editor::export::sign_in_required(),
-            "You need to sign in to share recordings",
-        ),
         (tr::editor::export::stats::calculating(), "Calculating…"),
         (tr::editor::export::stats::duration(), "Duration"),
         (
@@ -566,15 +495,6 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         (tr::editor::export::stats::unavailable(), "Unavailable"),
         (tr::editor::export::task_failed(), "Export task failed"),
         (tr::editor::export::title(), "Export"),
-        (
-            tr::editor::export::upgrade_message(),
-            "This feature requires an upgraded plan",
-        ),
-        (tr::editor::export::upgrade_title(), "Upgrade required"),
-        (
-            tr::editor::export::upload_failed(),
-            "Failed to upload recording",
-        ),
         (tr::editor::modal::cancel_export(), "Cancel export"),
         (
             tr::editor::modal::cancel_export_message(),
@@ -989,18 +909,6 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             tr::editor::tabs::keyboard::show_all_keys_hint(),
             "Shows shortcuts and everything you type.",
         ),
-        (
-            tr::editor::tabs::keyboard::permission_action(),
-            "Show me how",
-        ),
-        (
-            tr::editor::tabs::keyboard::permission_body(),
-            "Give Cap your OK so your next recordings include the keys you press.",
-        ),
-        (
-            tr::editor::tabs::keyboard::permission_title(),
-            "Keystrokes aren't being recorded",
-        ),
         (tr::editor::tabs::keyboard::position(), "Position"),
         (
             tr::editor::tabs::keyboard::regenerate(),
@@ -1089,6 +997,10 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             "Add an image to your recording.",
         ),
         (
+            tr::editor::timeline::picker::video(),
+            "Add a video on top of your recording.",
+        ),
+        (
             tr::editor::timeline::picker::keyboard(),
             "Display key presses on screen as you type.",
         ),
@@ -1136,6 +1048,7 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             tr::editor::timeline::remove::image(),
             "Remove the Image track.",
         ),
+        (tr::editor::timeline::remove::video(), "Remove the Video track."),
         (
             tr::editor::timeline::remove::keyboard(),
             "Remove the Keyboard track.",
@@ -1899,35 +1812,40 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
             tr::editor::timeline::picker::shape(),
             "Draw arrows, boxes, circles and highlights over your recording.",
         ),
-        (
-            tr::editor::export::audio::failed_title(),
-            "Couldn't save the audio",
-        ),
-        (
-            tr::editor::export::audio::failed_message(),
-            "Try again, or save it somewhere else.",
-        ),
         (tr::editor::window::frame_image::button(), "Still"),
         (tr::editor::window::frame_image::copied(), "Frame copied"),
         (tr::editor::window::frame_image::copy(), "Copy frame"),
         (
-            tr::editor::window::frame_image::copy_text(),
-            "Copy text in frame",
-        ),
-        (tr::editor::window::frame_image::edit(), "Edit frame"),
-        (
-            tr::editor::window::frame_image::link_copied(),
-            "Copied the link",
-        ),
-        (
-            tr::editor::window::frame_image::no_text(),
-            "No text in this frame",
-        ),
-        (tr::editor::window::frame_image::pin(), "Pin frame"),
-        (tr::editor::window::frame_image::reading(), "Reading text"),
-        (
             tr::editor::window::frame_image::tooltip(),
             "Use this frame as an image",
+        ),
+        (
+            tr::editor::window::magic_wand::label(),
+            "Magic wand",
+        ),
+        (
+            tr::editor::window::magic_wand::working(),
+            "Enhancing…",
+        ),
+        (
+            tr::editor::window::magic_wand::tooltip(),
+            "Automatically brighten the video and even out the audio",
+        ),
+        (
+            tr::editor::window::magic_wand::applied(),
+            "Applied automatic fixes. Click Magic wand again to remove them.",
+        ),
+        (
+            tr::editor::window::magic_wand::nothing(),
+            "This video already looks and sounds good",
+        ),
+        (
+            tr::editor::window::magic_wand::removed(),
+            "Removed the automatic fixes",
+        ),
+        (
+            tr::editor::window::magic_wand::busy(),
+            "Finish your current edit, then try Magic wand again",
         ),
     ];
     for (translated, literal) in pairs {
@@ -1947,20 +1865,8 @@ fn editor_shell_surfaces_match_the_literals_they_replaced() {
         assert!(KEYS.contains(key), "{key}");
     }
     assert_eq!(
-        tr::editor::window::frame_image::capture_name("Demo", "1:05"),
-        "Demo (1:05)"
-    );
-    assert_eq!(
         tr::editor::window::frame_image::failed("disk full"),
         "Could not get this frame: disk full"
-    );
-    assert_eq!(
-        tr::editor::window::frame_image::words_copied(1),
-        "Copied 1 word"
-    );
-    assert_eq!(
-        tr::editor::window::frame_image::words_copied(12),
-        "Copied 12 words"
     );
     assert_eq!(tr::editor::clips::count(1), "1 clip");
     assert_eq!(tr::editor::clips::count(3), "3 clips");
@@ -2022,10 +1928,6 @@ fn editor_shell_messages_format_like_the_code_they_replaced() {
         );
     }
     assert_eq!(
-        tr::editor::clips::append_error(&message),
-        format!("Failed to add clip: {message}")
-    );
-    assert_eq!(
         tr::editor::clips::import_error(&message),
         format!("Failed to import clip: {message}")
     );
@@ -2073,16 +1975,8 @@ fn editor_shell_messages_format_like_the_code_they_replaced() {
         format!("Unsupported video file: {}", path.display())
     );
     assert_eq!(
-        tr::editor::clips::prepare_controls_failed(&error),
-        format!("Could not prepare the recording controls: {error}")
-    );
-    assert_eq!(
         tr::editor::clips::removed_media("Demo"),
         "Demo (removed clips)"
-    );
-    assert_eq!(
-        tr::editor::clips::save_before_recording_failed(&error),
-        format!("Could not save the current project before recording: {error}")
     );
 
     for (lower, upper) in [(1.5_f64, 2.0_f64), (12.0, 41.0), (0.1, 3.4)] {

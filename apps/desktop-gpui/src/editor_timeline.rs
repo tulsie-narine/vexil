@@ -189,6 +189,7 @@ pub mod track_color {
     pub const KEYBOARD: u32 = 0xb44b0b;
     pub const STYLE: u32 = 0xa33fba;
     pub const IMAGE: u32 = 0x945c07;
+    pub const VIDEO: u32 = 0x2f5f9e;
     pub const TEXT: u32 = 0x0e7768;
     pub const MASK: u32 = 0xc63838;
     pub const SHAPE: u32 = 0x5a6787;
@@ -945,6 +946,7 @@ struct WaveformEntry {
     painted: bool,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy)]
 pub struct WaveformPathStats {
     pub builds: u64,
@@ -1005,6 +1007,7 @@ impl WaveformPaths {
             .retain(|_, entry| std::mem::take(&mut entry.painted));
     }
 
+    #[cfg(test)]
     pub fn stats(&self) -> WaveformPathStats {
         let inner = self.inner();
         WaveformPathStats {
@@ -1027,6 +1030,7 @@ fn rounded_corner_inset(x: f64, width: f64, radius: f64) -> f64 {
 
 /// `numSamples = min(ceil(canvasWidth * SAMPLES_PER_PIXEL), MAX_WAVEFORM_SAMPLES)`
 /// (`TL/ClipTrack.tsx:266-269`).
+#[cfg(test)]
 pub fn waveform_sample_count(canvas_width: f64) -> usize {
     ((canvas_width * WAVEFORM_SAMPLES_PER_PIXEL).ceil() as usize).min(MAX_WAVEFORM_SAMPLES)
 }
@@ -1051,6 +1055,7 @@ pub fn waveform_color(color: Hsla) -> Hsla {
 pub enum TrackKind {
     Style,
     Image,
+    Video,
     Clip,
     Caption,
     Keyboard,
@@ -1067,7 +1072,13 @@ impl TrackKind {
     pub fn can_extend_timeline(self) -> bool {
         matches!(
             self,
-            Self::Style | Self::Image | Self::Audio | Self::Text | Self::Shape | Self::Mask
+            Self::Style
+                | Self::Image
+                | Self::Video
+                | Self::Audio
+                | Self::Text
+                | Self::Shape
+                | Self::Mask
         )
     }
 
@@ -1079,6 +1090,7 @@ impl TrackKind {
             Self::Clip => tr::editor::timeline::track::video(),
             Self::Style => tr::editor::timeline::track::style(),
             Self::Image => tr::editor::timeline::track::image(),
+            Self::Video => tr::editor::timeline::track::video(),
             Self::Caption => tr::editor::timeline::track::captions(),
             Self::Keyboard => tr::editor::timeline::track::keyboard(),
             Self::Text => tr::editor::timeline::track::text_track(),
@@ -1096,6 +1108,7 @@ impl TrackKind {
             Self::Clip => "icons/clapperboard.svg",
             Self::Style => "icons/palette.svg",
             Self::Image => "icons/image.svg",
+            Self::Video => "icons/square-play.svg",
             Self::Caption => "icons/captions.svg",
             Self::Keyboard => "icons/keyboard.svg",
             Self::Text => "icons/type.svg",
@@ -1113,6 +1126,7 @@ impl TrackKind {
             Self::Clip => track_color::CLIP,
             Self::Style => track_color::STYLE,
             Self::Image => track_color::IMAGE,
+            Self::Video => track_color::VIDEO,
             Self::Caption => track_color::CAPTION,
             Self::Keyboard => track_color::KEYBOARD,
             Self::Text => track_color::TEXT,
@@ -1138,6 +1152,7 @@ impl TrackKind {
             Self::Clip => tr::editor::timeline::picker::clip(),
             Self::Style => tr::editor::timeline::picker::style(),
             Self::Image => tr::editor::timeline::picker::image(),
+            Self::Video => tr::editor::timeline::picker::video(),
             Self::Zoom => tr::editor::timeline::picker::zoom(),
             Self::Caption => tr::editor::timeline::picker::caption(),
             Self::Keyboard => tr::editor::timeline::picker::keyboard(),
@@ -1157,6 +1172,7 @@ impl TrackKind {
             Self::Clip => tr::editor::timeline::remove::clip(),
             Self::Style => tr::editor::timeline::remove::style(),
             Self::Image => tr::editor::timeline::remove::image(),
+            Self::Video => tr::editor::timeline::remove::video(),
             Self::Caption => tr::editor::timeline::remove::captions(),
             Self::Keyboard => tr::editor::timeline::remove::keyboard(),
             Self::Text => tr::editor::timeline::remove::text_track(),
@@ -1179,7 +1195,13 @@ impl TrackKind {
     pub fn supports_multiple(self) -> bool {
         matches!(
             self,
-            Self::Text | Self::Shape | Self::Mask | Self::Audio | Self::Style | Self::Image
+            Self::Text
+                | Self::Shape
+                | Self::Mask
+                | Self::Audio
+                | Self::Style
+                | Self::Image
+                | Self::Video
         )
     }
 
@@ -1198,6 +1220,7 @@ impl TrackKind {
 pub const ADD_TRACK_OPTIONS: &[TrackKind] = &[
     TrackKind::Style,
     TrackKind::Image,
+    TrackKind::Video,
     TrackKind::Caption,
     TrackKind::Keyboard,
     TrackKind::Text,
@@ -1212,6 +1235,7 @@ pub const ADD_TRACK_OPTIONS: &[TrackKind] = &[
 pub struct TrackLanes {
     pub style: u32,
     pub image: u32,
+    pub video: u32,
     pub caption: bool,
     pub keyboard: bool,
     pub scene: bool,
@@ -1240,6 +1264,9 @@ impl TrackLanes {
             }),
             image: timeline.map_or(0, |timeline| {
                 used_config_lane_count(timeline.image_segments.iter().map(|segment| segment.track))
+            }),
+            video: timeline.map_or(0, |timeline| {
+                used_config_lane_count(timeline.video_segments.iter().map(|segment| segment.track))
             }),
             caption: config
                 .captions
@@ -1277,6 +1304,7 @@ impl TrackLanes {
             TrackKind::ThreeD => self.three_d,
             TrackKind::Style => self.style > 0,
             TrackKind::Image => self.image > 0,
+            TrackKind::Video => self.video > 0,
             TrackKind::Text => self.text > 0,
             TrackKind::Shape => self.shape > 0,
             TrackKind::Mask => self.mask > 0,
@@ -1289,6 +1317,7 @@ impl TrackLanes {
         match kind {
             TrackKind::Style => self.style,
             TrackKind::Image => self.image,
+            TrackKind::Video => self.video,
             TrackKind::Text => self.text,
             TrackKind::Shape => self.shape,
             TrackKind::Mask => self.mask,
@@ -1326,6 +1355,12 @@ pub enum SegmentDetail {
     Image {
         name: SharedString,
         enabled: bool,
+    },
+    Video {
+        name: SharedString,
+        enabled: bool,
+        source_duration: f64,
+        muted: bool,
     },
     /// `TL/ClipTrack.tsx`. `start`/`end` above are the **output-time** box;
     /// these carry the recording-domain numbers the label reads.
@@ -1464,6 +1499,7 @@ impl TrackRow {
 pub struct TimelineModel {
     pub style: Vec<Segment>,
     pub image: Vec<Segment>,
+    pub video: Vec<Segment>,
     pub rows: Vec<TrackRow>,
     pub clips: Vec<Segment>,
     pub zoom: Vec<Segment>,
@@ -1534,6 +1570,7 @@ impl TimelineModel {
         match kind {
             TrackKind::Style => &self.style,
             TrackKind::Image => &self.image,
+            TrackKind::Video => &self.video,
             TrackKind::Clip => &self.clips,
             TrackKind::Caption => &self.caption,
             TrackKind::Keyboard => &self.keyboard,
@@ -1791,9 +1828,25 @@ impl TimelineModel {
                 },
             })
             .collect();
+        let video = timeline
+            .video_segments
+            .iter()
+            .map(|segment| Segment {
+                start: segment.start,
+                end: segment.end,
+                lane: segment.track,
+                detail: SegmentDetail::Video {
+                    name: segment.name.clone().into(),
+                    enabled: segment.enabled,
+                    source_duration: segment.source_duration,
+                    muted: segment.muted,
+                },
+            })
+            .collect();
         let mut model = Self {
             style,
             image,
+            video,
             rows: Vec::new(),
             clips,
             zoom,
@@ -1824,6 +1877,7 @@ impl TimelineModel {
         model
     }
 
+    #[cfg(test)]
     pub fn build_with_lanes(
         config: &ProjectConfiguration,
         has_camera: bool,
@@ -1903,6 +1957,12 @@ fn build_rows(
             .into_iter()
             .map(TrackRow::from_overlay_track),
     );
+    for lane in (0..lane_count(&model.video).max(lanes.video)).rev() {
+        rows.push(TrackRow {
+            kind: TrackKind::Video,
+            lane,
+        });
+    }
     for lane in (0..lane_count(&model.audio).max(lanes.audio)).rev() {
         rows.push(TrackRow {
             kind: TrackKind::Audio,
@@ -2016,10 +2076,10 @@ fn clip_rows(
                     // *source* span, not the output one (`TL/ClipTrack.tsx:1261`).
                     source_duration: segment.end - segment.start,
                     timescale: segment.timescale,
-                    muted: clip_is_muted(segment) || segment.volume() == 0.0,
+                    muted: clip_is_muted(segment) || segment.user_volume() == 0.0,
                     cursor_hidden: segment.hides_cursor(),
                     voice_eq: segment.active_voice_eq().is_some(),
-                    volume: segment.volume(),
+                    volume: segment.user_volume(),
                     recording_clip: segment.recording_clip,
                     holds: inner_holds,
                     transition_in: timeline.effective_transition(index).map(|transition| {
@@ -2610,6 +2670,7 @@ pub fn render_segment_glows(
                 | SegmentDetail::Shape { enabled, .. }
                 | SegmentDetail::Style { enabled, .. }
                 | SegmentDetail::Image { enabled, .. }
+                | SegmentDetail::Video { enabled, .. }
                     if !enabled =>
                 {
                     0.6
@@ -3311,6 +3372,7 @@ fn render_segment(
         | SegmentDetail::Shape { enabled, .. }
         | SegmentDetail::Style { enabled, .. }
         | SegmentDetail::Image { enabled, .. }
+        | SegmentDetail::Video { enabled, .. }
             if !enabled =>
         {
             Some(0.6)
@@ -4505,6 +4567,44 @@ fn label_body(
         }
         (SegmentDetail::Image { .. }, LabelTier::Glyph) => {
             label_glyph(theme, color, "icons/image.svg", 12.)
+        }
+        (
+            SegmentDetail::Video {
+                name,
+                source_duration,
+                muted,
+                ..
+            },
+            LabelTier::Full,
+        ) => label_row()
+            .child(label_primary(theme, color).child(name.clone()))
+            .when(*muted, |this| {
+                this.child(clip_badge(
+                    theme,
+                    color,
+                    "icons/volume-x.svg",
+                    tr::editor::timeline::segment::muted(),
+                ))
+            })
+            .when(*source_duration > 0., |this| {
+                this.child(label_secondary(theme, color).child(format_clip_time(*source_duration)))
+            })
+            .into_any_element(),
+        (SegmentDetail::Video { name, muted, .. }, LabelTier::Compact) => label_row()
+            .gap(px(4.))
+            .when(*muted, |this| {
+                this.child(
+                    svg()
+                        .path("icons/volume-x.svg")
+                        .size(px(12.))
+                        .flex_none()
+                        .text_color(seg_label(theme, color)),
+                )
+            })
+            .child(label_primary(theme, color).child(name.clone()))
+            .into_any_element(),
+        (SegmentDetail::Video { .. }, LabelTier::Glyph) => {
+            label_glyph(theme, color, "icons/square-play.svg", 12.)
         }
 
         // -- Clip (`TL/ClipTrack.tsx:1255-1279`) --------------------------

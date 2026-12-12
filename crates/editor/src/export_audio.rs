@@ -320,7 +320,7 @@ impl ExportAudioRenderer {
         let Some(timeline) = &project.timeline else {
             return true;
         };
-        if !timeline.audio_segments.is_empty() || timeline.has_invalid_fullscreen_holds() {
+        if timeline.has_timeline_audio() || timeline.has_invalid_fullscreen_holds() {
             return false;
         }
         let holds = timeline.hold_windows();
@@ -1160,6 +1160,7 @@ mod tests {
             hide_cursor: None,
             voice_eq: None,
             volume: None,
+            auto_gain_db: None,
         }
     }
 
@@ -1172,6 +1173,7 @@ mod tests {
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),

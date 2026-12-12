@@ -16,6 +16,7 @@ mod mask;
 mod notch;
 mod shape;
 mod text;
+mod video_overlay;
 
 use std::sync::OnceLock;
 
@@ -148,6 +149,7 @@ pub use mask::*;
 pub use notch::*;
 pub use shape::*;
 pub use text::*;
+pub use video_overlay::*;
 
 #[cfg(test)]
 mod font_tests {

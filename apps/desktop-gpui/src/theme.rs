@@ -97,14 +97,6 @@ pub fn current_preference(cx: &App) -> AppTheme {
         .unwrap_or_else(|| crate::store::GeneralSettings::load().theme)
 }
 
-pub fn set_preference(preference: AppTheme, cx: &mut App) {
-    cx.set_global(ThemePreference(preference));
-    sync_new_keys(resolve_appearance(
-        preference,
-        Appearance::from_window(cx.window_appearance()),
-    ));
-}
-
 /// Keys added to a project from now on take the app's appearance on a Mac:
 /// light keys in light mode, dark in dark mode. Elsewhere they start dark.
 /// Set at launch, on a theme change, and whenever a window resolves its
@@ -1091,42 +1083,6 @@ impl Theme {
         .into()
     }
 
-    /// `.cap-window-shell`'s background: the material's tint when one is
-    /// installed, `bg-gray-1` otherwise.
-    pub fn shell_bg(&self) -> Hsla {
-        match self.material {
-            Some(material) => material.shell.into(),
-            None => self.gray_1.into(),
-        }
-    }
-
-    /// The shell's `1px solid var(--macos-settings-border)`. Liquid Glass
-    /// draws none (`.cap-window-shell { border: 0 }`), and neither does the
-    /// bare window.
-    pub fn shell_border(&self) -> Option<Hsla> {
-        self.material
-            .filter(|material| !material.remaps_body())
-            .map(|material| material.border.into())
-    }
-
-    /// `.cap-window-header`'s background.
-    pub fn header_bg(&self) -> Hsla {
-        match self.material {
-            Some(material) => material.header.into(),
-            None => self.gray_2.into(),
-        }
-    }
-
-    /// The `divide-y divide-gray-5` hairline under the header. Liquid Glass
-    /// erases it: `.cap-window-shell > * + * { border-color: transparent }`.
-    pub fn header_border(&self) -> Hsla {
-        match self.material {
-            Some(material) if material.remaps_body() => gpui::transparent_black(),
-            Some(material) => material.border.into(),
-            None => self.gray_5.into(),
-        }
-    }
-
     /// `.cap-window-body`'s inherited text colour.
     pub fn body_text(&self) -> Hsla {
         match self.material {
@@ -1194,51 +1150,12 @@ impl Theme {
         }
     }
 
-    /// `ring-offset-gray-1`, the 1px gap between the selected Mode button and
-    /// its blue ring. Liquid Glass makes it transparent
-    /// (`--tw-ring-offset-color: transparent`) so the ring is not sitting on a
-    /// solid disc floating over the material.
-    pub fn ring_offset(&self) -> Hsla {
-        match self.material {
-            Some(material) if material.remaps_body() => gpui::transparent_black(),
-            _ => self.gray_1.into(),
-        }
-    }
-
     // ---- The settings window's surfaces -------------------------------
     //
     // Same tokens, a different set of elements. Every rule quoted below is
     // under `[data-macos-native-material="settings"]`; the fallbacks are the
     // Tailwind classes the TSX carries when no material was installed, which
     // is what the window would paint on a non-mac.
-
-    /// `.cap-settings-shell`'s corner: `border-radius:
-    /// var(--macos-settings-window-radius)` with no per-material override
-    /// (unlike `.cap-window-shell`'s `16px` for "panel").
-    pub fn settings_window_radius(&self) -> f32 {
-        self.material
-            .map(|material| material.window_radius)
-            .unwrap_or(16.)
-    }
-
-    /// `.cap-settings-sidebar { background: var(--macos-settings-sidebar) }`,
-    /// `bg-gray-2` without a material.
-    pub fn settings_sidebar_bg(&self) -> Hsla {
-        match self.material {
-            Some(material) => material.sidebar.into(),
-            None => self.gray_2.into(),
-        }
-    }
-
-    /// `.cap-settings-content { background: var(--macos-settings-content) }`.
-    /// Bare, the pane has no background of its own and shows the shell's
-    /// `bg-gray-1`.
-    pub fn settings_content_bg(&self) -> Hsla {
-        match self.material {
-            Some(material) => material.content.into(),
-            None => self.gray_1.into(),
-        }
-    }
 
     /// `.cap-settings-card, .cap-settings-content .bg-gray-2
     /// { background-color: var(--macos-settings-card) }`.
@@ -1268,33 +1185,12 @@ impl Theme {
         }
     }
 
-    /// `.cap-settings-nav-item.bg-gray-5 { background:
-    /// var(--macos-settings-selection) }` -- the selected sidebar row.
-    pub fn settings_selection(&self) -> Hsla {
-        match self.material {
-            Some(material) => material.selection.into(),
-            None => self.gray_5.into(),
-        }
-    }
-
     /// `--macos-settings-border`: the row dividers, the account footer's top
     /// rule, and the sidebar/content divider.
     pub fn settings_border(&self) -> Hsla {
         match self.material {
             Some(material) => material.border.into(),
             None => self.gray_3.into(),
-        }
-    }
-
-    /// The divider between the sidebar and the content pane:
-    /// `[..liquid-glass][..settings] .cap-settings-shell > * + *
-    /// { border-color: var(--macos-settings-border) }`. Only the glass path
-    /// remaps it; on the others the shell's own `divide-x divide-gray-3`
-    /// stands.
-    pub fn settings_divider(&self) -> Hsla {
-        match self.material {
-            Some(material) if material.kind == MaterialKind::LiquidGlass => material.border.into(),
-            _ => self.gray_3.into(),
         }
     }
 
@@ -1336,55 +1232,8 @@ impl Theme {
     // so under Liquid Glass this window is bare glass. The body remaps are
     // panel-gated too, so the footer and script keep their Radix grays.
 
-    /// `.cap-window-shell` under material `"teleprompter"`.
-    pub fn teleprompter_shell_bg(&self) -> Hsla {
-        match self.material {
-            // `[data-macos-visual-system="liquid-glass"] .cap-window-shell
-            //  { background: transparent }`, with no panel-style tint on top.
-            Some(material) if material.remaps_body() => gpui::transparent_black(),
-            // `background: var(--macos-settings-window)`, which is what
-            // `MaterialTokens::shell` already holds on the vibrancy path.
-            Some(material) => material.shell.into(),
-            // No material (non-mac): the route's own
-            // `bg-gray-1/90 rounded-2xl border border-gray-5` fallback.
-            None => Self::with_alpha(self.gray_1, 0.9),
-        }
-    }
-
-    /// The teleprompter shell's `1px solid var(--macos-settings-border)` --
-    /// the same base rule the panel material takes, erased by the glass block.
-    /// Without a material the route draws `border border-gray-5`.
-    pub fn teleprompter_shell_border(&self) -> Option<Hsla> {
-        match self.material {
-            Some(material) if material.remaps_body() => None,
-            Some(material) => Some(material.border.into()),
-            None => Some(self.gray_5.into()),
-        }
-    }
-
-    /// 22 under Liquid Glass, 16 under vibrancy; `rounded-2xl` (16) is also
-    /// what the non-mac fallback draws.
-    pub fn teleprompter_window_radius(&self) -> f32 {
-        match self.material_kind() {
-            Some(MaterialKind::LiquidGlass) => 22.,
-            _ => 16.,
-        }
-    }
-
     pub fn is_dark(&self) -> bool {
         self.appearance == Appearance::Dark
-    }
-
-    /// The selected-tile fill. Dark mode uses `blue-3/30` rather than solid
-    /// `blue-3`, so it reads as a tint over `gray-1` instead of a slab.
-    pub fn tile_selected_bg(&self) -> Hsla {
-        if self.is_dark() {
-            let mut color: Hsla = self.blue_3.into();
-            color.a = 0.3;
-            color
-        } else {
-            self.blue_3.into()
-        }
     }
 
     /// A colour at an alpha, for Tailwind's `/N` overlay fills
@@ -1407,11 +1256,6 @@ impl Theme {
     /// macOS's default blue. A user on a non-blue accent sees blue here and
     /// their own colour in the Tauri app (README deviation).
     pub const SETTINGS_ACCENT: u32 = 0x007aff;
-
-    /// The TSX has a `#DCDCDC` unfocused state, but it hangs off an
-    /// `onFocusChanged` the non-activating main panel never delivers -- the
-    /// shipping lights stay colored, so no inactive color exists here.
-    pub const TRAFFIC_CLOSE: u32 = 0xff5f57;
 }
 
 #[cfg(test)]
@@ -1518,180 +1362,5 @@ mod tests {
             resolve_appearance(AppTheme::Dark, Appearance::Light),
             Appearance::Dark
         );
-    }
-
-    #[test]
-    fn no_material_keeps_the_radix_palette() {
-        for theme in [Theme::light(), Theme::dark()] {
-            assert_eq!(theme.shell_bg(), Hsla::from(theme.gray_1));
-            assert_eq!(theme.shell_border(), None);
-            assert_eq!(theme.header_bg(), Hsla::from(theme.gray_2));
-            assert_eq!(theme.header_border(), Hsla::from(theme.gray_5));
-            assert_eq!(theme.body_text(), Hsla::from(theme.text_primary));
-            assert_eq!(theme.ring_offset(), Hsla::from(theme.gray_1));
-            for step in 1..=12 {
-                assert_eq!(theme.body_fill(step), theme.gray(step));
-                assert_eq!(theme.body_hover_fill(step), theme.gray(step));
-                assert_eq!(theme.body_border(step), theme.gray(step));
-            }
-        }
-    }
-
-    /// The `.cap-window-body` remaps are gated on
-    /// `[data-macos-visual-system="liquid-glass"]`, so vibrancy must leave
-    /// them alone and change only the shell and header.
-    #[test]
-    fn vibrancy_changes_the_shell_but_not_the_body() {
-        for appearance in [Appearance::Light, Appearance::Dark] {
-            let theme = Theme::new(appearance).with_material(Some(MaterialKind::Vibrancy));
-            assert_ne!(theme.shell_bg(), Hsla::from(theme.gray_1));
-            // `border: 1px solid var(--macos-settings-border)` -- only the
-            // vibrancy path draws it.
-            assert!(theme.shell_border().is_some());
-            for step in 1..=12 {
-                assert_eq!(theme.body_fill(step), theme.gray(step));
-                assert_eq!(theme.body_hover_fill(step), theme.gray(step));
-                assert_eq!(theme.body_border(step), theme.gray(step));
-            }
-        }
-    }
-
-    /// The exact `theme.css` mapping for material "panel" under Liquid Glass.
-    #[test]
-    fn liquid_glass_maps_body_fills_to_the_panel_material() {
-        for appearance in [Appearance::Light, Appearance::Dark] {
-            let theme = Theme::new(appearance).with_material(Some(MaterialKind::LiquidGlass));
-            let material = theme.material.expect("material was just installed");
-
-            // `.cap-window-shell { border: 0; box-shadow: none }`, then the
-            // panel tint.
-            assert_eq!(theme.shell_border(), None);
-            assert_eq!(theme.shell_bg(), Hsla::from(material.shell));
-            // `.cap-window-header { background: transparent;
-            //  border-bottom-color: transparent }`
-            assert_eq!(theme.header_bg().a, 0.);
-            assert_eq!(theme.header_border(), gpui::transparent_black());
-            assert_eq!(theme.body_text(), Hsla::from(material.text));
-            // `.ring-offset-gray-1 { --tw-ring-offset-color: transparent }`
-            assert_eq!(theme.ring_offset(), gpui::transparent_black());
-
-            // `.bg-gray-2, .bg-gray-3 -> control-fill`, `.bg-gray-4 ->
-            // control-hover`, `.bg-gray-5 -> control-active`.
-            assert_eq!(theme.body_fill(2), Hsla::from(material.control_fill));
-            assert_eq!(theme.body_fill(3), Hsla::from(material.control_fill));
-            assert_eq!(theme.body_fill(4), Hsla::from(material.control_hover));
-            assert_eq!(theme.body_fill(5), Hsla::from(material.control_active));
-            // Untouched steps stay Radix.
-            assert_eq!(theme.body_fill(6), theme.gray(6));
-
-            // `hover:bg-gray-4|5 -> control-hover`, `hover:bg-gray-6|7 ->
-            // selection`.
-            assert_eq!(theme.body_hover_fill(4), Hsla::from(material.control_hover));
-            assert_eq!(theme.body_hover_fill(5), Hsla::from(material.control_hover));
-            assert_eq!(theme.body_hover_fill(6), Hsla::from(material.selection));
-            assert_eq!(theme.body_hover_fill(7), Hsla::from(material.selection));
-
-            // `border-gray-4|5|6 -> --macos-settings-border`.
-            for step in 4..=6 {
-                assert_eq!(theme.body_border(step), Hsla::from(material.border));
-            }
-            assert_eq!(theme.body_border(8), theme.gray(8));
-        }
-    }
-
-    /// The settings window's own surfaces, material "settings".
-    #[test]
-    fn liquid_glass_settings_surfaces() {
-        for appearance in [Appearance::Light, Appearance::Dark] {
-            let theme = Theme::new(appearance).with_material(Some(MaterialKind::LiquidGlass));
-            let material = theme.material.expect("material was just installed");
-
-            // `--macos-settings-window-radius: 26px` under the glass block,
-            // and the settings shell takes it unmodified -- 16 is the panel's
-            // override, which must not leak over here.
-            assert_eq!(theme.settings_window_radius(), 26.);
-            assert_eq!(material.sidebar_radius, 18.);
-
-            assert_eq!(theme.settings_sidebar_bg(), Hsla::from(material.sidebar));
-            assert_eq!(theme.settings_content_bg(), Hsla::from(material.content));
-            assert_eq!(theme.settings_card_bg(), Hsla::from(material.card));
-            assert_eq!(theme.settings_fill(), Hsla::from(material.fill));
-            assert_eq!(theme.settings_hover(), Hsla::from(material.hover));
-            assert_eq!(theme.settings_selection(), Hsla::from(material.selection));
-            assert_eq!(theme.settings_border(), Hsla::from(material.border));
-            assert_eq!(theme.settings_divider(), Hsla::from(material.border));
-            assert_eq!(theme.settings_text(), Hsla::from(material.text));
-            assert_eq!(theme.settings_muted(), Hsla::from(material.muted));
-        }
-
-        // The sidebar is a wash over the live backdrop; the content pane is
-        // opaque in both appearances.
-        let light = Theme::light().with_material(Some(MaterialKind::LiquidGlass));
-        assert!((light.settings_sidebar_bg().a - 0.78).abs() < 0.01);
-        assert_eq!(light.settings_content_bg().a, 1.);
-        let dark = Theme::dark().with_material(Some(MaterialKind::LiquidGlass));
-        assert!((dark.settings_sidebar_bg().a - 0.88).abs() < 0.01);
-        assert_eq!(dark.settings_content_bg().a, 1.);
-    }
-
-    /// Vibrancy keeps the `:root` radius and the pre-Tahoe surface set, and
-    /// the sidebar/content divider falls back to the shell's own
-    /// `divide-x divide-gray-3`.
-    #[test]
-    fn vibrancy_settings_surfaces() {
-        for appearance in [Appearance::Light, Appearance::Dark] {
-            let theme = Theme::new(appearance).with_material(Some(MaterialKind::Vibrancy));
-            assert_eq!(theme.settings_window_radius(), 16.);
-            assert_eq!(theme.settings_divider(), theme.gray(3));
-        }
-        // No material at all: the Tailwind classes, unremapped.
-        let bare = Theme::light();
-        assert_eq!(bare.settings_sidebar_bg(), bare.gray(2));
-        assert_eq!(bare.settings_card_bg(), bare.gray(2));
-        assert_eq!(bare.settings_fill(), bare.gray(3));
-        assert_eq!(bare.settings_selection(), bare.gray(5));
-        assert_eq!(bare.settings_text(), bare.gray(12));
-        assert_eq!(bare.settings_muted(), bare.gray(10));
-        assert_eq!(bare.settings_window_radius(), 16.);
-    }
-
-    /// Material `"teleprompter"` differs from `"panel"` in exactly one thing:
-    /// the radius. It gets no tint under Liquid Glass (that rule is
-    /// `[..native-material="panel"]`-gated) and the shared vibrancy wash
-    /// otherwise.
-    #[test]
-    fn the_teleprompter_material_is_the_shared_one_at_radius_22() {
-        for appearance in [Appearance::Light, Appearance::Dark] {
-            let glass = Theme::new(appearance).with_material(Some(MaterialKind::LiquidGlass));
-            assert_eq!(glass.teleprompter_window_radius(), 22.);
-            assert_eq!(glass.teleprompter_shell_bg(), gpui::transparent_black());
-            assert_eq!(glass.teleprompter_shell_border(), None);
-            // The panel's tint must not leak over: it is a different window.
-            assert_ne!(glass.teleprompter_shell_bg(), glass.shell_bg());
-
-            let vibrancy = Theme::new(appearance).with_material(Some(MaterialKind::Vibrancy));
-            assert_eq!(vibrancy.teleprompter_window_radius(), 16.);
-            // `background: var(--macos-settings-window)` -- the same value the
-            // panel and settings shells take on this path.
-            assert_eq!(vibrancy.teleprompter_shell_bg(), vibrancy.shell_bg());
-            assert!(vibrancy.teleprompter_shell_border().is_some());
-        }
-
-        // No material at all: the route's own non-macOS classes.
-        let bare = Theme::dark();
-        assert_eq!(bare.teleprompter_window_radius(), 16.);
-        assert!((bare.teleprompter_shell_bg().a - 0.9).abs() < 0.01);
-        assert_eq!(bare.teleprompter_shell_border(), Some(bare.gray(5)));
-    }
-
-    /// The light panel tint is `rgba(255, 255, 255, 0.55)` and the dark one
-    /// `rgba(17, 17, 17, 0.88)` -- both translucent, or there would be no
-    /// glass to see.
-    #[test]
-    fn panel_glass_tint_is_translucent() {
-        let light = Theme::light().with_material(Some(MaterialKind::LiquidGlass));
-        let dark = Theme::dark().with_material(Some(MaterialKind::LiquidGlass));
-        assert!((light.shell_bg().a - 0.55).abs() < 0.01);
-        assert!((dark.shell_bg().a - 0.88).abs() < 0.01);
     }
 }

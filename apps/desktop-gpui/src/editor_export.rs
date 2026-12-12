@@ -16,7 +16,7 @@ use cap_export::preview::{
 use cap_export::settings::ExportSettings;
 use cap_export::tracks::{self, TrackKind, TrackProgress};
 use cap_export::{ExporterBase, make_cursor_only_project};
-use cap_project::{BackgroundSource, RecordingMeta, XY};
+use cap_project::{BackgroundSource, XY};
 use cap_utils::export_resources::{
     DiskBudget, ExportResources, estimated_working_bytes, is_resource_stop,
 };
@@ -28,7 +28,6 @@ use gpui::{
 
 use crate::editor_window::EditorWindow;
 use crate::i18n::tr;
-use crate::sign_in::{SignIn, SignInEvent, SignInOrigin, SignInOutcome};
 use crate::store::{self, ExportPrefs};
 use crate::ui;
 use crate::{library, platform};
@@ -62,17 +61,15 @@ const COMPRESSION_PRESETS: [(ExportCompression, fn() -> &'static str); 4] = [
 pub enum ExportDestination {
     File,
     Clipboard,
-    Link,
 }
 
 impl ExportDestination {
-    const ALL: &'static [Self] = &[Self::File, Self::Clipboard, Self::Link];
+    const ALL: &'static [Self] = &[Self::File, Self::Clipboard];
 
     fn label(self) -> &'static str {
         match self {
             Self::File => tr::editor::export::destination::file(),
             Self::Clipboard => tr::editor::export::destination::clipboard(),
-            Self::Link => tr::editor::export::destination::link(),
         }
     }
 
@@ -80,7 +77,6 @@ impl ExportDestination {
         match self {
             Self::File => "icons/folder.svg",
             Self::Clipboard => "icons/copy.svg",
-            Self::Link => "icons/link.svg",
         }
     }
 
@@ -88,14 +84,12 @@ impl ExportDestination {
         match self {
             Self::File => "file",
             Self::Clipboard => "clipboard",
-            Self::Link => "link",
         }
     }
 
     fn from_slug(slug: &str) -> Self {
         match slug {
             "clipboard" => Self::Clipboard,
-            "link" => Self::Link,
             _ => Self::File,
         }
     }
@@ -349,7 +343,6 @@ pub enum ExportPhase {
     Starting,
     Rendering,
     Copying,
-    Uploading,
     Done,
     Failed,
 }
@@ -358,7 +351,7 @@ impl ExportPhase {
     pub(crate) fn is_busy(self) -> bool {
         matches!(
             self,
-            Self::ChoosingFile | Self::Starting | Self::Rendering | Self::Copying | Self::Uploading
+            Self::ChoosingFile | Self::Starting | Self::Rendering | Self::Copying
         )
     }
 
@@ -394,10 +387,6 @@ pub struct ExportUi {
     pub turbo: bool,
     pub cursor_only: bool,
     pub custom_bpp: Option<f32>,
-    /// The quality of the destinations not showing: File and Clipboard
-    /// share one, Link has its own. `compression` and `custom_bpp` always
-    /// hold the showing destination's, so the pill is what gets exported.
-    other_quality: Quality,
     pub force_ffmpeg: bool,
     pub advanced_open: bool,
     /// Whether Format's More reveal is open; not saved.
@@ -418,16 +407,6 @@ pub struct ExportUi {
     pub error: Option<String>,
     pub cancel: Arc<AtomicBool>,
     pub export_task: Option<gpui::Task<()>>,
-    /// The server answered the last share with 401: the stored credential is
-    /// dead even though one exists, so the CTA offers sign-in again instead of
-    /// another upload that would fail the same way.
-    auth_rejected: bool,
-    sign_in_subscriptions: Option<[gpui::Subscription; 2]>,
-    pub organization_id: Option<String>,
-    pub share_link: Option<String>,
-    pub reuploading: bool,
-    pub upload_progress: f32,
-    pub copy_link_pressed: bool,
     /// The finished file was just copied; the button says so for a moment.
     pub file_copied: bool,
     bpp_track: ui::SliderTrack,
@@ -460,13 +439,6 @@ struct Quality {
 }
 
 impl Quality {
-    /// Links play straight from the CDN to every viewer, so they default to
-    /// half Maximum's bits.
-    const LINK_DEFAULT: Self = Self {
-        compression: ExportCompression::Social,
-        custom_bpp: None,
-    };
-
     fn from_saved(compression: &str, custom_bpp: Option<f32>) -> Self {
         Self {
             compression: match compression {
@@ -491,21 +463,6 @@ const BPP_MAX: f32 = 0.5;
 const BPP_STEP: f32 = 0.01;
 
 impl ExportUi {
-    fn pick_default_organization(&mut self) {
-        let organizations = store::auth_snapshot().organizations;
-        if self
-            .organization_id
-            .as_ref()
-            .is_some_and(|id| organizations.iter().any(|org| &org.id == id))
-        {
-            return;
-        }
-        if let Some(org) = organizations.first() {
-            self.organization_id = Some(org.id.clone());
-            self.persist();
-        }
-    }
-
     pub fn load() -> Self {
         let prefs = store::load().export.unwrap_or(ExportPrefs {
             format: "Mp4".into(),
@@ -534,18 +491,7 @@ impl ExportUi {
 
     fn from_preferences(prefs: ExportPrefs) -> Self {
         let destination = ExportDestination::from_slug(&prefs.export_to);
-        let file_quality = Quality::from_saved(&prefs.compression, prefs.custom_bpp);
-        let link_quality = prefs
-            .link_compression
-            .as_deref()
-            .map_or(Quality::LINK_DEFAULT, |compression| {
-                Quality::from_saved(compression, prefs.link_custom_bpp)
-            });
-        let (quality, other_quality) = if destination == ExportDestination::Link {
-            (link_quality, file_quality)
-        } else {
-            (file_quality, link_quality)
-        };
+        let quality = Quality::from_saved(&prefs.compression, prefs.custom_bpp);
         Self {
             destination,
             format: ExportFormatKind::from_slug(&prefs.format),
@@ -558,7 +504,6 @@ impl ExportUi {
             turbo: prefs.turbo && turbo_available(),
             cursor_only: prefs.cursor_only,
             custom_bpp: quality.custom_bpp,
-            other_quality,
             force_ffmpeg: prefs.force_ffmpeg_decoder,
             advanced_open: prefs.advanced_open,
             more_formats_open: false,
@@ -578,13 +523,6 @@ impl ExportUi {
             error: None,
             cancel: Arc::new(AtomicBool::new(false)),
             export_task: None,
-            auth_rejected: false,
-            sign_in_subscriptions: None,
-            organization_id: prefs.organization_id,
-            share_link: None,
-            reuploading: false,
-            upload_progress: 0.0,
-            copy_link_pressed: false,
             file_copied: false,
             bpp_track: ui::SliderTrack::default(),
             bpp_dragging: false,
@@ -690,32 +628,11 @@ impl ExportUi {
         }
     }
 
-    /// Every destination change goes through here, so moving between Link
-    /// and File or Clipboard brings up that side's own quality.
     pub(crate) fn set_destination(&mut self, destination: ExportDestination) {
-        let is_link = |destination| destination == ExportDestination::Link;
-        if is_link(self.destination) != is_link(destination) {
-            let leaving = self.quality();
-            let showing = std::mem::replace(&mut self.other_quality, leaving);
-            self.compression = showing.compression;
-            self.custom_bpp = showing.custom_bpp;
-        }
         self.destination = destination;
     }
 
-    fn quality(&self) -> Quality {
-        Quality {
-            compression: self.compression,
-            custom_bpp: self.custom_bpp,
-        }
-    }
-
     fn preferences(&self) -> ExportPrefs {
-        let (file_quality, link_quality) = if self.destination == ExportDestination::Link {
-            (self.other_quality, self.quality())
-        } else {
-            (self.quality(), self.other_quality)
-        };
         ExportPrefs {
             format: if self.format == ExportFormatKind::Audio {
                 self.saved_format.slug().to_string()
@@ -725,16 +642,16 @@ impl ExportUi {
             fps: self.fps,
             export_to: self.destination.slug().to_string(),
             resolution: self.resolution.label().to_string(),
-            compression: format!("{:?}", file_quality.compression),
+            compression: format!("{:?}", self.compression),
             optimize_filesize: self.optimize_filesize,
             enhance_quality: self.enhance_quality,
             cursor_only: self.cursor_only,
-            custom_bpp: file_quality.custom_bpp,
-            link_compression: Some(format!("{:?}", link_quality.compression)),
-            link_custom_bpp: link_quality.custom_bpp,
+            custom_bpp: self.custom_bpp,
+            link_compression: None,
+            link_custom_bpp: None,
             force_ffmpeg_decoder: self.force_ffmpeg,
             advanced_open: self.advanced_open,
-            organization_id: self.organization_id.clone(),
+            organization_id: None,
             turbo: self.turbo,
             gif_quality: Some(self.gif_quality.slug().to_string()),
             excluded_tracks: (!self.excluded_tracks.is_empty()).then(|| {
@@ -794,18 +711,6 @@ impl ExportUi {
     fn is_custom_bpp(&self) -> bool {
         self.custom_bpp
             .is_some_and(|bpp| (bpp - self.compression.bits_per_pixel()).abs() > 0.001)
-    }
-
-    fn complete_share_export(&mut self, link: String, copy_link: impl FnOnce(String)) {
-        if self.close_requested || self.cancel.load(Ordering::Relaxed) {
-            self.phase = ExportPhase::Idle;
-            return;
-        }
-
-        self.phase = ExportPhase::Done;
-        self.share_link = Some(link.clone());
-        self.upload_progress = 1.0;
-        copy_link(link);
     }
 
     fn clipboard_retry_path(&self) -> Option<&Path> {
@@ -948,51 +853,7 @@ fn decode_jpeg_bytes(bytes: &[u8]) -> Option<Arc<RenderImage>> {
 impl EditorWindow {
     /// The project's name as the export page draws it, never as it saves.
     fn shown_pretty_name(&self) -> Option<String> {
-        self.summary().map(|summary| {
-            crate::streaming_mode::title(
-                crate::streaming_mode::TitleKind::Recording,
-                &summary.pretty_name,
-            )
-            .into_owned()
-        })
-    }
-
-    pub(crate) fn render_reupload_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .rounded(px(8.))
-            .bg(Hsla::from(self.theme.blue_3))
-            .border_1()
-            .border_color(Hsla::from(self.theme.blue_5))
-            .child(
-                ui::EditorButton::plain(&self.theme, "editor-reupload")
-                    .left_icon("icons/cloud-upload.svg")
-                    .label(tr::editor::export::reupload())
-                    .tooltip(
-                        &self.theme,
-                        if has_transparent_background(&self.project) {
-                            tr::editor::export::reupload_transparent()
-                        } else {
-                            tr::editor::export::reupload_tooltip()
-                        },
-                    )
-                    .disabled(!self.project_ready() || has_transparent_background(&self.project))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if !this.project_ready() {
-                            return;
-                        }
-                        this.open_export(window, cx);
-                        if !has_transparent_background(&this.project)
-                            && let Some(ui) = this.export.as_mut()
-                        {
-                            ui.set_destination(ExportDestination::Link);
-                            ui.format = ExportFormatKind::Mp4;
-                            ui.cursor_only = false;
-                        }
-                        this.normalize_loaded_export_options();
-                        this.refresh_export_preview(window, cx);
-                        cx.notify();
-                    })),
-            )
+        self.summary().map(|summary| summary.pretty_name.clone())
     }
 
     pub(crate) fn open_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1005,9 +866,6 @@ impl EditorWindow {
         let mut ui = ExportUi::load();
         ui.enhance_quality = self.preview_enhance;
         ui.source = self.export_source();
-        if let Ok(meta) = RecordingMeta::load_for_project(&self.project_path) {
-            self.sharing = meta.sharing;
-        }
         ui.set_track_options(
             self.summary()
                 .map(|summary| track_options(&summary.recordings, &self.project))
@@ -1022,18 +880,9 @@ impl EditorWindow {
             if ui.resolution == ExportResolution::P4k {
                 ui.resolution = ExportResolution::P1080;
             }
-            if ui.destination == ExportDestination::Link {
-                ui.set_destination(ExportDestination::File);
-            }
-        }
-        if (ui.cursor_only || !ui.format.writes_video())
-            && ui.destination == ExportDestination::Link
-        {
-            ui.set_destination(ExportDestination::File);
         }
         self.normalize_export_options(&mut ui);
         self.export = Some(ui);
-        self.subscribe_export_to_sign_in(window, cx);
         self.refresh_export_preview(window, cx);
         cx.notify();
     }
@@ -1090,27 +939,6 @@ impl EditorWindow {
             let _ = this.update(cx, |this, cx| {
                 if let Some(ui) = this.export.as_mut() {
                     ui.file_copied = false;
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn copy_share_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(link) = self.export.as_ref().and_then(|ui| ui.share_link.clone()) else {
-            return;
-        };
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
-        if let Some(ui) = self.export.as_mut() {
-            ui.copy_link_pressed = true;
-        }
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(ui) = this.export.as_mut() {
-                    ui.copy_link_pressed = false;
                 }
                 cx.notify();
             });
@@ -1365,20 +1193,6 @@ impl EditorWindow {
             self.start_audio_export(pretty_name, window, cx);
             return;
         }
-        if ui.destination == ExportDestination::Link {
-            let sign_in = SignIn::global(cx);
-            if sign_in.read(cx).is_pending() {
-                sign_in.update(cx, |sign_in, cx| sign_in.cancel(cx));
-                return;
-            }
-            if ui.auth_rejected || !store::auth_snapshot().signed_in() {
-                sign_in.update(cx, |sign_in, cx| sign_in.start(SignInOrigin::Editor, cx));
-                return;
-            }
-            self.start_link_export(window, cx);
-            return;
-        }
-
         let estimate = ui
             .estimate
             .as_ref()
@@ -2113,333 +1927,6 @@ impl EditorWindow {
         self.finish_requested_export_close(window, cx);
     }
 
-    fn subscribe_export_to_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let sign_in = SignIn::global(cx);
-        let subscriptions = [
-            cx.observe(&sign_in, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&sign_in, window, |this, _, event, _, cx| {
-                let Some(ui) = this.export.as_mut() else {
-                    return;
-                };
-                match event {
-                    SignInEvent::Finished {
-                        outcome: SignInOutcome::SignedIn,
-                        ..
-                    } => {
-                        ui.auth_rejected = false;
-                        if ui.phase == ExportPhase::Failed {
-                            ui.phase = ExportPhase::Idle;
-                        }
-                        ui.error = None;
-                        ui.pick_default_organization();
-                    }
-                    SignInEvent::Finished {
-                        origin: SignInOrigin::Editor,
-                        outcome: SignInOutcome::Failed(error),
-                    } => ui.error = Some(error.clone()),
-                    SignInEvent::Finished { .. } => {}
-                    SignInEvent::AccountRefreshed => ui.pick_default_organization(),
-                }
-                cx.notify();
-            }),
-        ];
-        if let Some(ui) = self.export.as_mut() {
-            ui.sign_in_subscriptions = Some(subscriptions);
-        }
-    }
-
-    fn start_link_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let duration = self.total_duration();
-        let Some(ui) = self.export.as_mut() else {
-            return;
-        };
-        if ui.phase.is_busy() || ui.close_requested {
-            return;
-        }
-
-        let upgraded = store::auth_snapshot().is_upgraded();
-        if !upgraded && duration >= 300.0 {
-            cx.open_url(crate::auth::PRICING_URL);
-            return;
-        }
-
-        let estimate = ui
-            .estimate
-            .as_ref()
-            .map(|estimate| estimate.size_range_mb[1])
-            .or_else(|| {
-                ui.preview_stats
-                    .as_ref()
-                    .map(|stats| stats.estimated_size_mb)
-            })
-            .map(estimated_working_bytes)
-            .unwrap_or(0);
-        let format = ui.format;
-        let cursor_only = ui.cursor_only;
-        let fps = ui.fps;
-        let (width, height) = ui.resolution.size();
-        let compression = ui.compression;
-        let custom_bpp = ui.custom_bpp;
-        let gif_quality = ui.gif_quality.settings();
-        let optimize = ui.optimize_filesize;
-        let turbo = ui.turbo;
-        let force = ui.force_ffmpeg;
-        let project_path = self.project_path.clone();
-        let mut project = self.project.clone();
-        project.screen_enhancement = screen_enhancement(ui.enhance_quality);
-        let organization_id = ui.organization_id.clone().or_else(|| {
-            store::auth_snapshot()
-                .organizations
-                .first()
-                .map(|org| org.id.clone())
-        });
-        ui.cancel = Arc::new(AtomicBool::new(false));
-        let cancel = ui.cancel.clone();
-        ui.phase = ExportPhase::Starting;
-        ui.reuploading = self.sharing.is_some();
-        ui.error = None;
-        ui.share_link = None;
-        ui.upload_progress = 0.0;
-        ui.rendered = 0;
-        ui.total_frames = 0;
-        cx.notify();
-
-        ui.export_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let save_path = RecordingMeta::load_for_project(&project_path)
-                .ok()
-                .map(|meta| meta.output_path());
-            if let Some(path) = save_path.as_ref()
-                && let Some(parent) = path.parent()
-            {
-                let _ = std::fs::create_dir_all(parent);
-            }
-
-            let resources = ExportResources::new(vec![DiskBudget {
-                path: save_path
-                    .clone()
-                    .unwrap_or_else(|| project_path.join("output")),
-                description: "your recording drive",
-                estimated_bytes: estimate,
-            }]);
-            if !confirm_export_resources(&this, cx, &resources, &cancel).await {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.finish_requested_export_close(window, cx)
-                });
-                return;
-            }
-
-            let _ = this.update(cx, |this, cx| {
-                if let Some(ui) = this.export.as_mut() {
-                    ui.phase = ExportPhase::Rendering;
-                }
-                cx.notify();
-            });
-
-            let (progress_tx, progress_rx) = flume::unbounded::<(u32, u32)>();
-            let export_cancel = cancel.clone();
-            let export_path = project_path.clone();
-            let export = gpui_tokio::Tokio::spawn(cx, async move {
-                let stopped = export_cancel.clone();
-                resources
-                    .supervise(
-                        run_export(
-                            export_path,
-                            project,
-                            format,
-                            cursor_only,
-                            fps,
-                            width,
-                            height,
-                            compression,
-                            custom_bpp,
-                            gif_quality,
-                            optimize,
-                            turbo,
-                            force,
-                            save_path.clone(),
-                            progress_tx,
-                            export_cancel,
-                        ),
-                        || stopped.store(true, Ordering::Release),
-                    )
-                    .await
-            });
-
-            loop {
-                let mut latest: Option<(u32, u32)> = None;
-                while let Ok((rendered, total)) = progress_rx.try_recv() {
-                    latest = Some((rendered, total));
-                }
-                if let Some((rendered, total)) = latest {
-                    let _ = this.update(cx, |this, cx| {
-                        if let Some(ui) = this.export.as_mut() {
-                            ui.rendered = rendered;
-                            ui.total_frames = total;
-                            ui.phase = ExportPhase::Rendering;
-                        }
-                        cx.notify();
-                    });
-                }
-                if progress_rx.is_disconnected() {
-                    break;
-                }
-                cx.background_executor()
-                    .timer(Duration::from_millis(50))
-                    .await;
-            }
-
-            match export.await {
-                Ok(Ok(path)) => {
-                    let _ = this.update(cx, |this, cx| {
-                        if let Some(ui) = this.export.as_mut() {
-                            ui.phase = ExportPhase::Uploading;
-                            ui.output_path = Some(path);
-                            ui.upload_progress = 0.0;
-                        }
-                        cx.notify();
-                    });
-
-                    let (upload_tx, upload_rx) = flume::unbounded::<f64>();
-                    let upload_cancel = cancel.clone();
-                    let upload_project = project_path.clone();
-                    let upload = gpui_tokio::Tokio::spawn(cx, async move {
-                        crate::upload::upload_exported_video(
-                            upload_project,
-                            organization_id,
-                            |progress| {
-                                let _ = upload_tx.send(progress);
-                            },
-                            upload_cancel,
-                        )
-                        .await
-                    });
-
-                    loop {
-                        let mut latest: Option<f64> = None;
-                        while let Ok(progress) = upload_rx.try_recv() {
-                            latest = Some(progress);
-                        }
-                        if let Some(progress) = latest {
-                            let _ = this.update(cx, |this, cx| {
-                                if let Some(ui) = this.export.as_mut() {
-                                    ui.upload_progress = progress as f32;
-                                    ui.phase = ExportPhase::Uploading;
-                                }
-                                cx.notify();
-                            });
-                        }
-                        if upload_rx.is_disconnected() {
-                            break;
-                        }
-                        cx.background_executor()
-                            .timer(Duration::from_millis(50))
-                            .await;
-                    }
-
-                    match upload.await {
-                        Ok(Ok(crate::upload::UploadResult::Success(link))) => {
-                            let _ = this.update(cx, |this, cx| {
-                                if let Ok(meta) =
-                                    RecordingMeta::load_for_project(&this.project_path)
-                                {
-                                    this.sharing = meta.sharing;
-                                }
-                                if let Some(ui) = this.export.as_mut() {
-                                    ui.complete_share_export(link, |link| {
-                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                            link,
-                                        ));
-                                        crate::app_sounds::play_notification();
-                                    });
-                                }
-                                cx.notify();
-                            });
-                        }
-                        Ok(Ok(crate::upload::UploadResult::NotAuthenticated)) => {
-                            let _ = this.update(cx, |this, _| {
-                                if let Some(ui) = this.export.as_mut() {
-                                    ui.auth_rejected = true;
-                                }
-                            });
-                            show_upload_failure(
-                                &this,
-                                cx,
-                                tr::editor::export::sign_in_required(),
-                                true,
-                            );
-                        }
-                        Ok(Ok(crate::upload::UploadResult::UpgradeRequired)) => {
-                            let _ = this.update(cx, |this, cx| {
-                                if let Some(ui) = this.export.as_mut() {
-                                    ui.phase = ExportPhase::Idle;
-                                }
-                                cx.notify();
-                            });
-                            let _ = this.update(cx, |_, cx| {
-                                cx.open_url(crate::auth::PRICING_URL);
-                            });
-                            platform::alert_dialog(
-                                tr::editor::export::upgrade_title(),
-                                tr::editor::export::upgrade_message(),
-                            );
-                        }
-                        Ok(Err(error)) => {
-                            if error == "Export cancelled" || cancel.load(Ordering::Relaxed) {
-                                let _ = this.update(cx, |this, cx| {
-                                    if let Some(ui) = this.export.as_mut() {
-                                        ui.phase = ExportPhase::Idle;
-                                    }
-                                    cx.notify();
-                                });
-                            } else {
-                                show_upload_failure(&this, cx, &error, true);
-                            }
-                        }
-                        Err(error) => {
-                            tracing::error!(%error, "share upload task ended without a result");
-                            show_upload_failure(
-                                &this,
-                                cx,
-                                tr::editor::export::upload_failed(),
-                                true,
-                            );
-                        }
-                    }
-                }
-                Ok(Err(error)) => {
-                    let cancelled = !is_resource_stop(&error)
-                        && (error == "Export cancelled" || cancel.load(Ordering::Relaxed));
-                    if cancelled {
-                        tracing::info!(error, "share export cancelled");
-                    } else {
-                        tracing::error!(error, "share export failed");
-                    }
-                    let _ = this.update(cx, |this, cx| {
-                        if let Some(ui) = this.export.as_mut() {
-                            if cancelled {
-                                ui.phase = ExportPhase::Idle;
-                            } else {
-                                ui.phase = ExportPhase::Failed;
-                                ui.error = Some(error.clone());
-                            }
-                        }
-                        cx.notify();
-                    });
-                    if !cancelled {
-                        platform::alert_dialog(tr::editor::export::failed(), &error);
-                    }
-                }
-                Err(error) => {
-                    tracing::error!(%error, "share export task ended without a result");
-                    show_upload_failure(&this, cx, tr::editor::export::task_failed(), false);
-                }
-            }
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.finish_requested_export_close(window, cx)
-            });
-        }));
-    }
-
     pub(crate) fn render_export_page(
         &self,
         window: &Window,
@@ -3000,7 +2487,6 @@ impl EditorWindow {
         let transparent = has_transparent_background(&self.project);
         let tracks_mode = ui.format == ExportFormatKind::Tracks;
         let audio_mode = ui.format == ExportFormatKind::Audio;
-        let link_disabled = transparent || ui.cursor_only || tracks_mode;
         let resolutions = self.export_resolutions(ui);
         let fps_options = self.export_fps_options(ui);
 
@@ -3027,7 +2513,7 @@ impl EditorWindow {
                     .pb(px(20.))
                     .gap(px(22.))
                     .when(!audio_mode, |this| {
-                        this.child(self.export_destination_field(ui, link_disabled, cx))
+                        this.child(self.export_destination_field(ui, cx))
                     })
                     .child(self.export_format_field(ui, transparent, cx))
                     .when(audio_mode, |this| {
@@ -3078,8 +2564,6 @@ impl EditorWindow {
     fn export_cta(&self, ui: &ExportUi, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let editor = theme.editor;
-        let signed_in = !ui.auth_rejected && store::auth_snapshot().signed_in();
-        let sign_in_pending = SignIn::global(cx).read(cx).is_pending();
         let (label, icon, primary) = match ui.destination {
             ExportDestination::File if ui.format == ExportFormatKind::Tracks => (
                 tr::editor::export::tracks::cta(),
@@ -3099,23 +2583,6 @@ impl EditorWindow {
             ExportDestination::Clipboard => (
                 tr::editor::export::cta::clipboard(),
                 Some("icons/copy.svg"),
-                true,
-            ),
-            ExportDestination::Link if sign_in_pending => {
-                (tr::editor::export::cta::cancel_sign_in(), None, false)
-            }
-            ExportDestination::Link if !signed_in => (
-                tr::editor::export::cta::sign_in(),
-                Some("icons/link.svg"),
-                true,
-            ),
-            ExportDestination::Link => (
-                if self.sharing.is_some() {
-                    tr::editor::export::cta::reupload()
-                } else {
-                    tr::editor::export::cta::create_link()
-                },
-                Some("icons/link.svg"),
                 true,
             ),
         };
@@ -3211,15 +2678,7 @@ impl EditorWindow {
             if ui.format == ExportFormatKind::Tracks && dest != ExportDestination::File {
                 return;
             }
-            if dest == ExportDestination::Link
-                && (has_transparent_background(&self.project) || ui.cursor_only)
-            {
-                return;
-            }
             ui.set_destination(dest);
-            if dest == ExportDestination::Link && ui.format == ExportFormatKind::Gif {
-                ui.format = ExportFormatKind::Mp4;
-            }
         }
         self.normalize_loaded_export_options();
         if let Some(ui) = self.export.as_mut() {
@@ -3232,7 +2691,6 @@ impl EditorWindow {
     fn export_destination_field(
         &self,
         ui: &ExportUi,
-        link_disabled: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = self.theme;
@@ -3245,15 +2703,10 @@ impl EditorWindow {
                     .gap(px(8.))
                     .children(ExportDestination::ALL.iter().map(|dest| {
                         let dest = *dest;
-                        let label = if dest == ExportDestination::Link && self.sharing.is_some() {
-                            tr::editor::export::reupload()
-                        } else {
-                            dest.label()
-                        };
+                        let label = dest.label();
                         let selected = ui.destination == dest;
-                        let disabled = (dest == ExportDestination::Link && link_disabled)
-                            || (dest == ExportDestination::Clipboard
-                                && ui.format == ExportFormatKind::Tracks);
+                        let disabled = dest == ExportDestination::Clipboard
+                            && ui.format == ExportFormatKind::Tracks;
                         let ink = Hsla::from(if selected {
                             editor.text_1
                         } else {
@@ -3306,137 +2759,14 @@ impl EditorWindow {
                             .child(div().max_w_full().truncate().child(label))
                     })),
             )
-            .when(link_disabled, |field| {
+            .when(ui.format == ExportFormatKind::Tracks, |field| {
                 field.child(
                     div()
                         .text_size(px(11.))
                         .text_color(Hsla::from(editor.text_3))
-                        .child(if ui.format == ExportFormatKind::Tracks {
-                            tr::editor::export::tracks::file_only()
-                        } else if ui.cursor_only {
-                            tr::editor::export::link_unavailable_cursor()
-                        } else {
-                            tr::editor::export::link_unavailable_transparent()
-                        }),
+                        .child(tr::editor::export::tracks::file_only()),
                 )
             })
-            .when(
-                ui.destination == ExportDestination::Link && self.sharing.is_some(),
-                |field| {
-                    let link = self
-                        .sharing
-                        .as_ref()
-                        .map(|sharing| sharing.link.clone())
-                        .unwrap_or_default();
-                    field.child(
-                        div()
-                            .p(px(12.))
-                            .rounded(px(10.))
-                            .bg(Hsla::from(editor.card_2))
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(Hsla::from(editor.text_1))
-                                    .child(tr::editor::export::existing_link_title()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .line_height(px(15.))
-                                    .text_color(Hsla::from(editor.text_3))
-                                    .child(tr::editor::export::existing_link_description()),
-                            )
-                            .child(
-                                div()
-                                    .id("reupload-existing-link")
-                                    .text_size(px(11.5))
-                                    .text_color(Hsla::from(editor.accent_ink))
-                                    .truncate()
-                                    .cursor_pointer()
-                                    .child(link.clone())
-                                    .on_click(move |_, _, cx| cx.open_url(&link)),
-                            ),
-                    )
-                },
-            )
-            .when(
-                ui.destination == ExportDestination::Link
-                    && self.sharing.is_none()
-                    && store::auth_snapshot().organizations.len() > 1,
-                |this| {
-                    let orgs = store::auth_snapshot().organizations;
-                    let selected = ui
-                        .organization_id
-                        .clone()
-                        .or_else(|| orgs.first().map(|org| org.id.clone()));
-                    let label = orgs
-                        .iter()
-                        .find(|org| Some(org.id.as_str()) == selected.as_deref())
-                        .or(orgs.first())
-                        .map(|org| crate::streaming_mode::text(&org.name).into_owned())
-                        .unwrap_or_else(|| tr::editor::export::organization().into());
-                    this.child(
-                        div()
-                            .id("export-organization")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .h(px(30.))
-                            .px(px(10.))
-                            .rounded(px(7.))
-                            .bg(Hsla::from(editor.ctl))
-                            .cursor_pointer()
-                            .hover(move |style| style.bg(Hsla::from(editor.ctl_hover)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let orgs = store::auth_snapshot().organizations;
-                                if orgs.is_empty() {
-                                    return;
-                                }
-                                if let Some(ui) = this.export.as_mut() {
-                                    let current = ui
-                                        .organization_id
-                                        .as_deref()
-                                        .or(orgs.first().map(|org| org.id.as_str()));
-                                    let index = orgs
-                                        .iter()
-                                        .position(|org| Some(org.id.as_str()) == current)
-                                        .unwrap_or(0);
-                                    let next = orgs[(index + 1) % orgs.len()].id.clone();
-                                    ui.organization_id = Some(next);
-                                    ui.persist();
-                                }
-                                cx.notify();
-                            }))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(Hsla::from(editor.text_2))
-                                    .child(tr::editor::export::organization()),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(4.))
-                                    .text_size(px(12.))
-                                    .text_color(Hsla::from(editor.text_1))
-                                    .child(label)
-                                    .child(
-                                        svg()
-                                            .path("icons/caret-down.svg")
-                                            .size(px(14.))
-                                            .text_color(Hsla::from(editor.text_3)),
-                                    ),
-                            ),
-                    )
-                },
-            )
     }
 
     fn choose_export_format(
@@ -3455,13 +2785,8 @@ impl EditorWindow {
             if format != ExportFormatKind::Tracks {
                 ui.more_formats_open = false;
             }
-            if format == ExportFormatKind::Gif {
-                if ui.destination == ExportDestination::Link {
-                    ui.set_destination(ExportDestination::File);
-                }
-                if ui.resolution == ExportResolution::P4k {
-                    ui.resolution = ExportResolution::P1080;
-                }
+            if format == ExportFormatKind::Gif && ui.resolution == ExportResolution::P4k {
+                ui.resolution = ExportResolution::P1080;
             }
         }
         self.normalize_loaded_export_options();
@@ -4051,9 +3376,6 @@ impl EditorWindow {
                     cx.listener(|this, _, window, cx| {
                         if let Some(ui) = this.export.as_mut() {
                             ui.cursor_only = !ui.cursor_only;
-                            if ui.cursor_only && ui.destination == ExportDestination::Link {
-                                ui.set_destination(ExportDestination::File);
-                            }
                         }
                         this.normalize_loaded_export_options();
                         if let Some(ui) = this.export.as_mut() {
@@ -4234,9 +3556,7 @@ impl EditorWindow {
     fn render_export_overlay(&self, ui: &ExportUi, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let editor = theme.editor;
-        let fraction = if ui.phase == ExportPhase::Uploading {
-            Some(ui.upload_progress.clamp(0.0, 1.0))
-        } else if ui.total_frames == 0 {
+        let fraction = if ui.total_frames == 0 {
             None
         } else {
             Some(ui.rendered as f32 / ui.total_frames as f32)
@@ -4260,16 +3580,8 @@ impl EditorWindow {
                 tr::editor::export::phase::copying_to_clipboard()
             }
             ExportPhase::Copying => tr::editor::export::phase::saving_to_file(),
-            ExportPhase::Uploading if ui.reuploading => tr::editor::export::phase::reuploading(),
-            ExportPhase::Uploading => tr::editor::export::phase::uploading(),
             ExportPhase::Done if ui.destination == ExportDestination::Clipboard => {
                 tr::editor::export::phase::copied()
-            }
-            ExportPhase::Done if ui.destination == ExportDestination::Link && ui.reuploading => {
-                tr::editor::export::phase::reupload_complete()
-            }
-            ExportPhase::Done if ui.destination == ExportDestination::Link => {
-                tr::editor::export::phase::upload_complete()
             }
             ExportPhase::Done if ui.format == ExportFormatKind::Tracks => {
                 tr::editor::export::tracks::exported()
@@ -4331,21 +3643,6 @@ impl EditorWindow {
                             .font_weight(FontWeight::MEDIUM)
                             .text_center()
                             .child(heading),
-                    )
-                    .when(
-                        ui.phase == ExportPhase::Done && ui.destination == ExportDestination::Link,
-                        |this| {
-                            this.child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(Hsla::from(editor.text_2))
-                                    .child(if ui.reuploading {
-                                        tr::editor::export::done::reuploaded()
-                                    } else {
-                                        tr::editor::export::done::uploaded()
-                                    }),
-                            )
-                        },
                     ),
             )
             .when(
@@ -4461,9 +3758,6 @@ impl EditorWindow {
                     let file_done =
                         ui.phase == ExportPhase::Done && ui.destination == ExportDestination::File;
                     let tracks = ui.format == ExportFormatKind::Tracks;
-                    let link_done = ui.phase == ExportPhase::Done
-                        && ui.destination == ExportDestination::Link
-                        && ui.share_link.is_some();
                     let path = ui.output_path.clone();
                     let open_file = move |primary: bool| {
                         let path = path.clone();
@@ -4518,34 +3812,6 @@ impl EditorWindow {
                                         })),
                                 )
                             })
-                        })
-                        .when(link_done, |this| {
-                            let copied = ui.copy_link_pressed;
-                            let open = ui.share_link.clone().unwrap_or_default();
-                            this.child(
-                                button("export-copy-link", true)
-                                    .icon(if copied {
-                                        "icons/check.svg"
-                                    } else {
-                                        "icons/copy.svg"
-                                    })
-                                    .label(if copied {
-                                        tr::editor::export::done::link_copied()
-                                    } else {
-                                        tr::editor::export::done::copy_link()
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.copy_share_link(window, cx);
-                                    })),
-                            )
-                            .child(
-                                button("export-open-link", false)
-                                    .icon("icons/link.svg")
-                                    .label(tr::editor::export::done::open_link())
-                                    .on_click(move |_, _, cx| {
-                                        cx.open_url(&open);
-                                    }),
-                            )
                         });
                     let back = div()
                         .id("export-back-done")
@@ -4717,26 +3983,6 @@ async fn confirm_export_resources(
 fn cancel_matching_export(current: &Arc<AtomicBool>, requested: &Arc<AtomicBool>, confirmed: bool) {
     if confirmed && Arc::ptr_eq(current, requested) {
         current.store(true, Ordering::Relaxed);
-    }
-}
-
-fn show_upload_failure(
-    this: &gpui::WeakEntity<EditorWindow>,
-    cx: &mut gpui::AsyncWindowContext,
-    message: &str,
-    dialog: bool,
-) {
-    tracing::error!(error = message, "share upload failed");
-    let message = message.to_string();
-    let _ = this.update(cx, |this, cx| {
-        if let Some(ui) = this.export.as_mut() {
-            ui.phase = ExportPhase::Failed;
-            ui.error = Some(message.clone());
-        }
-        cx.notify();
-    });
-    if dialog {
-        platform::alert_dialog(tr::editor::export::upload_failed(), &message);
     }
 }
 
@@ -5278,25 +4524,7 @@ mod tests {
     }
 
     #[test]
-    fn links_default_to_social_and_files_keep_the_saved_quality() {
-        let saved_before_this_change: ExportPrefs = serde_json::from_str(
-            r#"{"format":"Mp4","fps":60,"export_to":"file","resolution":"1080p","compression":"Maximum","custom_bpp":null}"#,
-        )
-        .unwrap();
-        assert!(saved_before_this_change.link_compression.is_none());
-        let mut ui = ExportUi::from_preferences(saved_before_this_change);
-        assert_eq!(shown_quality(&ui), ("Maximum".into(), None));
-        assert_eq!(exported_bpp(&ui), 0.3);
-
-        ui.set_destination(ExportDestination::Link);
-        assert_eq!(shown_quality(&ui), ("Social".into(), None));
-        assert_eq!(exported_bpp(&ui), 0.15);
-
-        ui.set_destination(ExportDestination::Clipboard);
-        assert_eq!(shown_quality(&ui), ("Maximum".into(), None));
-        ui.set_destination(ExportDestination::File);
-        assert_eq!(shown_quality(&ui), ("Maximum".into(), None));
-
+    fn saved_quality_is_kept_and_a_saved_link_destination_opens_on_file() {
         for (saved, custom_bpp) in [("Web", None), ("Maximum", Some(0.22))] {
             for export_to in ["file", "clipboard"] {
                 let ui = ExportUi::from_preferences(ExportPrefs {
@@ -5315,58 +4543,14 @@ mod tests {
             }
         }
 
-        let opened_on_link = ExportUi::from_preferences(ExportPrefs {
+        let saved_on_link = ExportUi::from_preferences(ExportPrefs {
             export_to: "link".into(),
             compression: "Web".into(),
             ..prefs()
         });
-        assert_eq!(shown_quality(&opened_on_link), ("Social".into(), None));
-        let saved = opened_on_link.preferences();
-        assert_eq!(saved.compression, "Web");
-        assert_eq!(saved.link_compression.as_deref(), Some("Social"));
-    }
-
-    #[test]
-    fn a_quality_chosen_on_link_is_kept_for_link_only() {
-        let mut ui = ExportUi::from_preferences(ExportPrefs {
-            export_to: "file".into(),
-            compression: "Maximum".into(),
-            ..prefs()
-        });
-        ui.set_destination(ExportDestination::Link);
-        ui.compression = ExportCompression::Web;
-        ui.custom_bpp = None;
-        ui.set_destination(ExportDestination::File);
-        assert_eq!(shown_quality(&ui), ("Maximum".into(), None));
-        ui.set_destination(ExportDestination::Link);
-        assert_eq!(shown_quality(&ui), ("Web".into(), None));
-
-        ui.custom_bpp = Some(0.12);
-        for export_to in [ExportDestination::Link, ExportDestination::File] {
-            ui.set_destination(export_to);
-            let saved = ui.preferences();
-            assert_eq!(saved.compression, "Maximum");
-            assert_eq!(saved.custom_bpp, None);
-            assert_eq!(saved.link_compression.as_deref(), Some("Web"));
-            assert_eq!(saved.link_custom_bpp, Some(0.12));
-
-            let json = serde_json::to_string(&saved).unwrap();
-            let mut reopened = ExportUi::from_preferences(serde_json::from_str(&json).unwrap());
-            assert_eq!(reopened.destination, export_to);
-            reopened.set_destination(ExportDestination::Link);
-            assert_eq!(shown_quality(&reopened), ("Web".into(), Some(0.12)));
-            assert_eq!(exported_bpp(&reopened), 0.12);
-            reopened.set_destination(ExportDestination::Clipboard);
-            assert_eq!(shown_quality(&reopened), ("Maximum".into(), None));
-            assert_eq!(exported_bpp(&reopened), 0.3);
-        }
-
-        let mut file_choice = ExportUi::from_preferences(prefs());
-        file_choice.compression = ExportCompression::Potato;
-        file_choice.set_destination(ExportDestination::Link);
-        assert_eq!(shown_quality(&file_choice), ("Social".into(), None));
-        file_choice.set_destination(ExportDestination::File);
-        assert_eq!(shown_quality(&file_choice), ("Potato".into(), None));
+        assert_eq!(saved_on_link.destination, ExportDestination::File);
+        assert_eq!(shown_quality(&saved_on_link), ("Web".into(), None));
+        assert_eq!(exported_bpp(&saved_on_link), ExportCompression::Web.bits_per_pixel());
     }
 
     #[test]
@@ -5754,52 +4938,12 @@ mod tests {
     }
 
     #[test]
-    fn completed_share_export_copies_the_link_and_shows_success() {
-        let mut ui = clipboard_export();
-        ui.destination = ExportDestination::Link;
-        ui.phase = ExportPhase::Uploading;
-        ui.upload_progress = 0.9;
-        let link = "https://cap.link/finished".to_string();
-        let mut copied = None;
-
-        ui.complete_share_export(link.clone(), |link| copied = Some(link));
-
-        assert_eq!(ui.phase, ExportPhase::Done);
-        assert_eq!(ui.share_link, Some(link.clone()));
-        assert_eq!(ui.upload_progress, 1.0);
-        assert_eq!(copied, Some(link));
-    }
-
-    #[test]
-    fn cancellation_or_close_ignores_a_completed_share_export() {
-        for closing in [false, true] {
-            let mut ui = clipboard_export();
-            ui.destination = ExportDestination::Link;
-            ui.phase = ExportPhase::Uploading;
-            ui.upload_progress = 0.9;
-            let completed_link = "https://cap.link/finished".to_string();
-            ui.close_requested = closing;
-            ui.cancel.store(!closing, Ordering::Relaxed);
-
-            ui.complete_share_export(completed_link, |_| {
-                panic!("cancelled share exports must not copy a link or notify")
-            });
-
-            assert_eq!(ui.phase, ExportPhase::Idle);
-            assert!(ui.share_link.is_none());
-            assert_eq!(ui.upload_progress, 0.9);
-        }
-    }
-
-    #[test]
     fn incomplete_or_non_clipboard_exports_cannot_retry_copy() {
         let mut ui = clipboard_export();
         ui.phase = ExportPhase::Failed;
         assert!(ui.clipboard_retry_path().is_none());
         ui.output_path = Some(PathBuf::from("finished recording.mp4"));
         ui.destination = ExportDestination::File;
-        assert!(ui.clipboard_retry_path().is_none());
-        ui.destination = ExportDestination::Link;
         assert!(ui.clipboard_retry_path().is_none());
     }
 
@@ -5939,7 +5083,6 @@ mod tests {
             ExportPhase::Starting,
             ExportPhase::Rendering,
             ExportPhase::Copying,
-            ExportPhase::Uploading,
             ExportPhase::Done,
             ExportPhase::Failed,
         ] {

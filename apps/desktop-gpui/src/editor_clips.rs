@@ -1,7 +1,7 @@
 //! `ClipsSidebar` (`routes/editor/ClipsSidebar.tsx`) -- the layout mode that
 //! replaces the config sidebar while the header's Clips button is active:
 //! list, rename, reorder and delete the timeline's clip segments, plus the
-//! import and record-a-new-clip entry points.
+//! import entry points.
 //!
 //! * **Thumbnails** are decoded in-process off the main thread and cached in
 //!   memory keyed by `(recording segment, start ms)` -- `get_clip_thumbnail`
@@ -602,29 +602,6 @@ impl EditorWindow {
         self.clips.import_menu = None;
         self.clips.drag = None;
         self.clips.drop_index = None;
-        let session = RecordingSession::global(cx);
-        if session.read(cx).phase == Phase::Idle
-            && session.read(cx).editor_recording_target().as_ref() == Some(&self.project_path)
-        {
-            let main = cx.global::<app_windows::AppWindows>().main;
-            main.update(cx, |view, _, _| view.cancel_deep_link_start())
-                .ok();
-            let editor_path = self.project_path.clone();
-            cx.defer(move |cx| {
-                if RecordingSession::global(cx)
-                    .read(cx)
-                    .editor_recording_target()
-                    .as_ref()
-                    == Some(&editor_path)
-                {
-                    if app_windows::clean_capture_owned(cx) {
-                        app_windows::cancel_clean_capture(cx);
-                    } else {
-                        app_windows::abort_editor_recording_flow(cx);
-                    }
-                }
-            });
-        }
         cx.notify();
     }
 
@@ -865,7 +842,7 @@ impl EditorWindow {
     // -- The sidebar ------------------------------------------------------------
 
     /// The Clips tab's body, under the panel's switcher: the header row with
-    /// the clip count and the Record and Import actions, then the cards.
+    /// the clip count and the Import action, then the cards.
     pub(crate) fn render_clips_panel(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
@@ -890,16 +867,6 @@ impl EditorWindow {
                 .flex_row()
                 .items_center()
                 .gap(px(2.))
-                .child(
-                    ui::EditorButton::plain(&theme, "clips-record")
-                        .left_icon("icons/video.svg")
-                        .label(tr::editor::clips::record())
-                        .tooltip(&theme, tr::editor::clips::record_new())
-                        .disabled(importing)
-                        .on_click(cx.listener(|this, _, _window, cx| {
-                            this.record_new_clip(cx);
-                        })),
-                )
                 .child(
                     ui::EditorButton::plain(&theme, "clips-import")
                         .left_icon("icons/circle-plus.svg")
@@ -940,8 +907,8 @@ impl EditorWindow {
             .into_any_element()
     }
 
-    /// The empty state, the panel's shared one. Record and Import sit in the
-    /// header row above it.
+    /// The empty state, the panel's shared one. Import sits in the header row
+    /// above it.
     fn render_clips_empty(&self) -> impl IntoElement {
         crate::editor_side_panel::panel_empty_state(
             &self.theme,
@@ -1284,145 +1251,6 @@ impl EditorWindow {
         self.clips.importing
     }
 
-    pub(crate) fn record_new_clip(&mut self, cx: &mut Context<Self>) {
-        if !self.begin_editor_recording(cx) {
-            return;
-        }
-        let project_path = self.project_path.clone();
-        cx.defer(move |cx| {
-            app_windows::open_editor_recording_main(project_path, cx);
-        });
-    }
-
-    fn begin_editor_recording(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.project_ready() || self.clips.importing {
-            return false;
-        }
-        let session = RecordingSession::global(cx);
-        if session.read(cx).phase != Phase::Idle || app_windows::clean_capture_owned(cx) {
-            tracing::warn!("a recording is already live; not starting another from the editor");
-            return false;
-        }
-        if self.playing {
-            self.stop_playback(cx);
-        }
-        self.pending_save().borrow_mut().flush();
-        if let Err(error) = self.project.write(&self.project_path) {
-            tracing::error!("failed to persist the project config before recording: {error}");
-            let message = tr::editor::clips::save_before_recording_failed(error);
-            cx.spawn(async move |_, _| show_append_error(&message))
-                .detach();
-            return false;
-        }
-        crate::library::release_fresh_blank(&self.project_path, cx);
-        let main = cx.global::<app_windows::AppWindows>().main;
-        if let Err(error) = main.update(cx, |view, _, _| view.cancel_deep_link_start()) {
-            let message = tr::editor::clips::prepare_controls_failed(error);
-            cx.spawn(async move |_, _| show_append_error(&message))
-                .detach();
-            return false;
-        }
-        session.update(cx, |session, cx| {
-            session.set_editor_recording_target(Some(self.project_path.clone()));
-            cx.notify();
-        });
-        cx.notify();
-        true
-    }
-
-    pub(crate) fn editor_picker_dismissed(&mut self, cx: &mut Context<Self>) {
-        cx.notify();
-    }
-
-    /// `appendRecordedClip` (`Editor.tsx:319-335`), driven by the session
-    /// observer where the Tauri app has the `EditorRecordingAdded` event:
-    /// stop playback, persist the live config, append the finished bundle
-    /// through the same whole-segment-copy the import path uses, delete the
-    /// recording directory (best-effort, the `.catch(() => {})`), and reload
-    /// the editor. On failure the recording directory is left alone -- it
-    /// stays a standalone library project, exactly what an errored append
-    /// leaves behind over there.
-    pub(crate) fn append_recorded_clip(
-        &mut self,
-        recording_dir: PathBuf,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        crate::library::release_fresh_blank(&self.project_path, cx);
-        if !self.project_ready() {
-            tracing::warn!(
-                recording = %recording_dir.display(),
-                "the editor is not ready; leaving the recording in the library"
-            );
-            return;
-        }
-        if self.clips.importing {
-            // A concurrent import owns the bundle merge; the capture stays in
-            // the library and can be pulled in through "Existing recording".
-            tracing::warn!(
-                recording = %recording_dir.display(),
-                "an import is already running; leaving the recording in the library"
-            );
-            return;
-        }
-        if self.playing {
-            self.stop_playback(cx);
-        }
-        self.pending_save().borrow_mut().flush();
-        if let Err(error) = self.project.write(&self.project_path) {
-            tracing::error!("failed to persist the project config before append: {error}");
-            let message = tr::editor::clips::save_before_recording_failed(error);
-            cx.spawn(async move |_, _| show_append_error(&message))
-                .detach();
-            return;
-        }
-        self.clips.importing = true;
-        cx.notify();
-
-        let target = self.project_path.clone();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn({
-                    let target = target.clone();
-                    let recording_dir = recording_dir.clone();
-                    async move {
-                        let count = append_cap_project_to_editor(&target, &recording_dir)?;
-                        if let Err(error) =
-                            crate::recording::delete_recording_directory(&recording_dir)
-                        {
-                            tracing::warn!(
-                                recording = %recording_dir.display(),
-                                "could not delete the appended recording: {error}"
-                            );
-                        }
-                        Ok::<usize, String>(count)
-                    }
-                })
-                .await;
-            match result {
-                Ok(count) => {
-                    tracing::info!(
-                        count,
-                        path = %target.display(),
-                        "recorded clip appended to the editor project"
-                    );
-                    cx.update(|cx| crate::app_windows::reload_editor(&target, cx));
-                }
-                Err(error) => {
-                    tracing::error!("failed to add the recorded clip: {error}");
-                    this.update(cx, |this, cx| {
-                        this.clips.importing = false;
-                        cx.notify();
-                    })
-                    .ok();
-                    show_append_error(&error);
-                }
-            }
-        })
-        .detach();
-    }
-
     pub(crate) fn render_clips_overlays(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut overlays = Vec::new();
         if let Some(menu) = self.render_clips_import_menu(cx) {
@@ -1627,7 +1455,7 @@ impl EditorWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.project_ready() || self.clips.importing {
+        if !self.project_ready() || self.clips.importing || self.sidebar.importing_video.is_some() {
             return;
         }
         crate::library::release_fresh_blank(&self.project_path, cx);
@@ -1854,9 +1682,9 @@ fn import_editor_is_open(editor: WindowHandle<EditorWindow>, cx: &App) -> bool {
         .is_some_and(|windows| windows.editors.iter().any(|(_, handle)| *handle == editor))
 }
 
-struct PendingImportDirectory {
-    path: PathBuf,
-    retain: bool,
+pub(crate) struct PendingImportDirectory {
+    pub(crate) path: PathBuf,
+    pub(crate) retain: bool,
 }
 
 impl Drop for PendingImportDirectory {
@@ -2051,6 +1879,7 @@ impl PreparedMp4Import {
             hide_cursor: None,
             voice_eq: None,
             volume: None,
+            auto_gain_db: None,
         });
         add_clip_configs(&mut config, index, std::slice::from_ref(&self.segment));
         config.validate().map_err(|error| error.to_string())?;
@@ -2178,17 +2007,6 @@ fn show_import_error(message: &str) {
         .show();
 }
 
-/// `toast.error(\`Failed to add clip: ...\`)` (`Editor.tsx:332-333`), same
-/// stand-in.
-fn show_append_error(message: &str) {
-    let _ = rfd::MessageDialog::new()
-        .set_title(tr::editor::clips::append_error_title())
-        .set_description(tr::editor::clips::append_error(message))
-        .set_level(rfd::MessageLevel::Error)
-        .set_buttons(rfd::MessageButtons::Ok)
-        .show();
-}
-
 // ---------------------------------------------------------------------------
 // Thumbnail decode -- `decode_clip_thumbnail`
 // (`src-tauri/src/clip_thumbnails.rs:67-215`), minus the JPEG cache: the
@@ -2204,6 +2022,15 @@ fn decode_clip_thumbnail(
     recording_segment: u32,
     time: f64,
 ) -> Result<Arc<RenderImage>, String> {
+    let (width, height, buffer) = decode_clip_frame_bgra(project_path, recording_segment, time)?;
+    bgra_render_image(width, height, buffer)
+}
+
+pub(crate) fn decode_clip_frame_bgra(
+    project_path: &Path,
+    recording_segment: u32,
+    time: f64,
+) -> Result<(u32, u32, Vec<u8>), String> {
     let meta = RecordingMeta::load_for_project(project_path)
         .map_err(|error| format!("Failed to load recording meta: {error}"))?;
     let RecordingMetaInner::Studio(studio) = &meta.inner else {
@@ -2219,9 +2046,23 @@ fn decode_clip_thumbnail(
             meta.path(&segment.display.path)
         }
     };
-    decode_thumbnail_frame(&display_path, time.max(0.0))
+    decode_bgra_frame_with_budget(
+        &display_path,
+        time.max(0.0),
+        SEEK_DECODE_PACKET_LIMIT,
+        std::time::Duration::from_secs(2),
+    )
 }
 
+fn bgra_render_image(width: u32, height: u32, buffer: Vec<u8>) -> Result<Arc<RenderImage>, String> {
+    let image =
+        image::RgbaImage::from_raw(width, height, buffer).ok_or("Failed to build thumbnail image")?;
+    Ok(Arc::new(RenderImage::new(smallvec::smallvec![
+        image::Frame::new(image)
+    ])))
+}
+
+#[cfg(test)]
 fn decode_thumbnail_frame(input: &Path, time: f64) -> Result<Arc<RenderImage>, String> {
     decode_thumbnail_frame_with_budget(
         input,
@@ -2231,12 +2072,23 @@ fn decode_thumbnail_frame(input: &Path, time: f64) -> Result<Arc<RenderImage>, S
     )
 }
 
+#[cfg(test)]
 fn decode_thumbnail_frame_with_budget(
     input: &Path,
     time: f64,
     packet_limit: usize,
     timeout: std::time::Duration,
 ) -> Result<Arc<RenderImage>, String> {
+    let (width, height, buffer) = decode_bgra_frame_with_budget(input, time, packet_limit, timeout)?;
+    bgra_render_image(width, height, buffer)
+}
+
+fn decode_bgra_frame_with_budget(
+    input: &Path,
+    time: f64,
+    packet_limit: usize,
+    timeout: std::time::Duration,
+) -> Result<(u32, u32, Vec<u8>), String> {
     use ffmpeg::rescale::{Rescale, TIME_BASE};
 
     let mut ictx =
@@ -2400,11 +2252,7 @@ fn decode_thumbnail_frame_with_budget(
     )
     .ok_or_else(|| "Failed to build thumbnail image".to_string())?;
 
-    let image = image::RgbaImage::from_raw(width as u32, height as u32, buffer)
-        .ok_or("Failed to build thumbnail image")?;
-    Ok(Arc::new(RenderImage::new(smallvec::smallvec![
-        image::Frame::new(image)
-    ])))
+    Ok((width as u32, height as u32, buffer))
 }
 
 fn thumbnail_frame_reaches_target(frame: &ffmpeg::frame::Video, target_timestamp: i64) -> bool {
@@ -2578,7 +2426,7 @@ fn media_duration_secs(path: &Path) -> Option<f64> {
     (duration > 0).then(|| duration as f64 / f64::from(ffmpeg::ffi::AV_TIME_BASE))
 }
 
-fn get_video_duration_secs(path: &Path) -> Result<f64, String> {
+pub(crate) fn get_video_duration_secs(path: &Path) -> Result<f64, String> {
     media_duration_secs(path)
         .ok_or_else(|| format!("Could not determine video duration: {}", path.display()))
 }
@@ -2604,6 +2452,7 @@ fn full_timeline_for_segments(
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             })
         })
         .collect()
@@ -2629,6 +2478,7 @@ fn ensure_project_timeline<'a>(
             camera3d_segments: Vec::new(),
             style_segments: Vec::new(),
             image_segments: Vec::new(),
+            video_segments: Vec::new(),
             shape_segments: Vec::new(),
         });
     }
@@ -3237,6 +3087,7 @@ fn full_timeline_for_source_segments(
                 hide_cursor: None,
                 voice_eq: None,
                 volume: None,
+                auto_gain_db: None,
             })
         })
         .collect()
@@ -3417,6 +3268,7 @@ fn source_timeline_segments_for_import(
             hide_cursor: segment.hide_cursor,
             voice_eq: segment.voice_eq,
             volume: segment.volume,
+            auto_gain_db: segment.auto_gain_db,
         });
     }
 
@@ -3749,6 +3601,7 @@ pub(crate) fn append_cap_project_to_editor(
                 hide_cursor: source_segment.hide_cursor,
                 voice_eq: source_segment.voice_eq,
                 volume: source_segment.volume,
+                auto_gain_db: source_segment.auto_gain_db,
             });
         }
     }
@@ -3918,9 +3771,9 @@ mod tests {
     }
 
     const MP4_WITHOUT_AUDIO: &[u8] =
-        include_bytes!("../../media-server/src/__tests__/fixtures/test-no-audio.mp4");
+        include_bytes!("../tests/fixtures/test-no-audio.mp4");
     const MP4_WITH_AUDIO: &[u8] =
-        include_bytes!("../../media-server/src/__tests__/fixtures/test-with-audio.mp4");
+        include_bytes!("../tests/fixtures/test-with-audio.mp4");
 
     struct ImportFixture {
         root: PathBuf,
@@ -4097,20 +3950,13 @@ mod tests {
         let fixture = ImportFixture::new(MP4_WITH_AUDIO);
         let before = fixture.project_bytes();
         let mut pending = Some(fixture.prepare(Arc::new(AtomicBool::new(false))));
-        for phase in [
-            Phase::Starting,
-            Phase::Recording { paused: false },
-            Phase::Recording { paused: true },
-            Phase::Stopping,
-        ] {
-            assert!(
-                PreparedMp4Import::commit_if_idle(&mut pending, phase, &fixture.config)
-                    .unwrap()
-                    .is_none()
-            );
-            assert!(pending.is_some());
-            assert_eq!(fixture.project_bytes(), before);
-        }
+        assert!(
+            PreparedMp4Import::commit_if_idle(&mut pending, Phase::Stopping, &fixture.config)
+                .unwrap()
+                .is_none()
+        );
+        assert!(pending.is_some());
+        assert_eq!(fixture.project_bytes(), before);
         let mut latest = fixture.config.clone();
         latest.background.padding = 41.0;
         let config = PreparedMp4Import::commit_if_idle(&mut pending, Phase::Idle, &latest)
@@ -4143,7 +3989,7 @@ mod tests {
         assert!(
             PreparedMp4Import::commit_if_idle(
                 &mut clips.prepared_mp4_import,
-                Phase::Recording { paused: false },
+                Phase::Stopping,
                 &fixture.config
             )
             .unwrap()
@@ -4385,6 +4231,7 @@ mod tests {
             hide_cursor: None,
             voice_eq: None,
             volume: None,
+            auto_gain_db: None,
         }
     }
 

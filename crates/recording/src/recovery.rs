@@ -3788,6 +3788,7 @@ impl RecoveryManager {
                     hide_cursor: None,
                     voice_eq: None,
                     volume: None,
+                    auto_gain_db: None,
                 })
             })
             .collect();
@@ -3821,6 +3822,7 @@ impl RecoveryManager {
                 scene_segments: Vec::new(),
                 style_segments: Vec::new(),
                 image_segments: Vec::new(),
+                video_segments: Vec::new(),
                 shape_segments: Vec::new(),
                 mask_segments: Vec::new(),
                 text_segments: Vec::new(),

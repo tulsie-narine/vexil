@@ -30,6 +30,7 @@ pub fn selection_label(noun: &str, count: usize) -> String {
     match noun {
         "style" => tr::ui::selection::style(count),
         "image" => tr::ui::selection::image(count),
+        "video" => tr::ui::selection::video(count),
         "text" => tr::ui::selection::text_segments(count),
         "caption" => tr::ui::selection::caption(count),
         "audio" => tr::ui::selection::audio(count),

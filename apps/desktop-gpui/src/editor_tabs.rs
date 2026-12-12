@@ -23,9 +23,9 @@ use std::{
 use cap_project::CaptionsData;
 use cap_project::{
     BackgroundBlurConfig, BackgroundBlurMode, CameraShape, CameraXPosition, CameraYPosition,
-    CaptionSegment, CaptionSettings, CornerStyle, CursorAnimationStyle, CursorRippleConfig,
-    KeyboardData, KeyboardSettings, PaddingMode, ProjectConfiguration, RecordingMeta,
-    ShadowConfiguration, StereoMode, transcription_ranges_cover, transcription_source_ranges,
+    CaptionSettings, CornerStyle, CursorAnimationStyle, CursorRippleConfig, KeyboardData,
+    KeyboardSettings, PaddingMode, ProjectConfiguration, RecordingMeta, ShadowConfiguration,
+    StereoMode, transcription_ranges_cover, transcription_source_ranges,
 };
 use gpui::{
     AnyElement, Bounds, Context, EntityId, FontWeight, Hsla, InteractiveElement, IntoElement,
@@ -3248,7 +3248,7 @@ impl EditorWindow {
                     );
                     return;
                 }
-                let mut apply = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                let apply = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                     let (segments, others_pressed) = match result {
                         Ok(Some(result)) => result,
                         Ok(None) => {
@@ -3867,7 +3867,6 @@ impl EditorWindow {
                         this.open_key_prompt(at, window, cx);
                     }))
             })
-            .children(Self::keystroke_permission_callout(&theme))
             .child(body)
             .into_any_element()
     }
@@ -4140,62 +4139,6 @@ impl EditorWindow {
     fn close_key_prompt_from_button(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_key_prompt(window, cx);
         self.focus_root(window, cx);
-    }
-
-    /// From macOS 27.3 keystrokes need Input Monitoring (before, the
-    /// Accessibility grant onboarding asks for). Without it a recording has no
-    /// key presses to show, so the tab says why and walks through the fix.
-    fn keystroke_permission_callout(theme: &crate::theme::Theme) -> Option<AnyElement> {
-        if !crate::permission_help::keystrokes_missing() {
-            return None;
-        }
-        Some(
-            div()
-                .id("keyboard-permission")
-                .mb(px(4.))
-                .p(px(12.))
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(Hsla::from(theme.gray_5))
-                .bg(Hsla::from(theme.gray_3))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(Hsla::from(theme.gray_12))
-                        .child(tr::editor::tabs::keyboard::permission_title()),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .line_height(px(17.))
-                        .text_color(Hsla::from(theme.gray_10))
-                        .child(tr::editor::tabs::keyboard::permission_body()),
-                )
-                .child(
-                    div().pt(px(6.)).child(
-                        ui::Button::plain(
-                            theme,
-                            "keyboard-permission-help",
-                            ui::ButtonVariant::Dark,
-                            ui::ButtonSize::Sm,
-                        )
-                        .label(tr::editor::tabs::keyboard::permission_action())
-                        .on_click(|_, _, cx| {
-                            cx.defer(|cx| {
-                                crate::permission_help::show(
-                                    crate::permission_help::Need::Keystrokes,
-                                    cx,
-                                )
-                            })
-                        }),
-                    ),
-                )
-                .into_any_element(),
-        )
     }
 
     /// A slider with a `text-xs text-right` readout underneath -- the shape the

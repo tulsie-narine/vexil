@@ -3,15 +3,12 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
-use gpui::App;
-
 include!(concat!(env!("OUT_DIR"), "/i18n.rs"));
 
 pub const SETTING_KEY: &str = "uiLanguage";
 /// Wins over the setting and the system language, for example
 /// `CAP_GPUI_LOCALE=ja` (or `pseudo` in a debug build).
 pub const LOCALE_ENV: &str = "CAP_GPUI_LOCALE";
-const SYSTEM_SETTING: &str = "system";
 
 static CURRENT: AtomicU8 = AtomicU8::new(Locale::En as u8);
 
@@ -48,18 +45,6 @@ impl Preference {
         value
             .and_then(Locale::from_code)
             .map_or(Self::System, Self::Fixed)
-    }
-
-    pub fn setting(self) -> &'static str {
-        match self {
-            Self::System => SYSTEM_SETTING,
-            Self::Fixed(locale) => locale.code(),
-        }
-    }
-
-    /// Picker order: System default, then every catalog.
-    pub fn options() -> impl Iterator<Item = Self> {
-        std::iter::once(Self::System).chain(Locale::ALL.into_iter().map(Self::Fixed))
     }
 }
 
@@ -132,21 +117,6 @@ fn match_tag(tag: &str) -> Option<Locale> {
 
 fn set(locale: Locale) {
     CURRENT.store(locale as u8, Ordering::Relaxed);
-}
-
-/// Switch languages without a restart. Rendered text reads the new tables on
-/// the next frame; the menu bar and the tray hold their strings natively, so
-/// they are rebuilt, and every window is redrawn past its view caches.
-pub fn apply(preference: Preference, cx: &mut App) {
-    let locale = resolve(preference);
-    if locale == current() {
-        return;
-    }
-    set(locale);
-    tracing::info!(locale = locale.code(), "ui language changed");
-    crate::menus::refresh(cx);
-    crate::tray::refresh_menu(cx);
-    cx.refresh_windows();
 }
 
 pub mod messages;

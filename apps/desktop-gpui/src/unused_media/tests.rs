@@ -1420,14 +1420,6 @@ fn busy_projects_are_never_touched() {
             recording: true,
             ..Busy::default()
         },
-        Busy {
-            exporting_or_uploading: true,
-            ..Busy::default()
-        },
-        Busy {
-            automation: true,
-            ..Busy::default()
-        },
     ] {
         assert!(busy.reason().is_some(), "{busy:?}");
     }

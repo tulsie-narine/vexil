@@ -1326,11 +1326,6 @@ impl CropState {
         }
     }
 
-    /// `handleResizePointerMove` (`:798-868`).
-    pub fn resize_move(&mut self, point: Vec2, alt: bool, shift: bool, snap_enabled: bool) {
-        self.resize_move_with_alignment(point, alt, shift, snap_enabled, false);
-    }
-
     fn resize_move_with_alignment(
         &mut self,
         point: Vec2,
@@ -3197,51 +3192,6 @@ pub(crate) fn occluders(bounds: CropBounds, w: f32, h: f32) -> Vec<gpui::Div> {
     ]
 }
 
-/// The rule-of-thirds cross drawn inside the region during a drag.
-pub(crate) fn thirds_grid(bounds: CropBounds) -> gpui::Div {
-    let line = gpui::hsla(0., 0., 1., 0.4);
-    let (w, h) = (bounds.width as f32, bounds.height as f32);
-    div()
-        .absolute()
-        .inset_0()
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .top(px(h / 3.))
-                .w(px(w))
-                .h(px(1.))
-                .bg(line),
-        )
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .top(px(h * 2. / 3.))
-                .w(px(w))
-                .h(px(1.))
-                .bg(line),
-        )
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left(px(w / 3.))
-                .h(px(h))
-                .w(px(1.))
-                .bg(line),
-        )
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left(px(w * 2. / 3.))
-                .h(px(h))
-                .w(px(1.))
-                .bg(line),
-        )
-}
-
 /// The corner L. The SVG is `size-6` in a `0 0 16 16` viewBox with
 /// `stroke-width: 4` and `stroke-linecap: square`, offset 9px inside a 30px
 /// button that starts 12px outside the corner -- which resolves to two 24x6
@@ -3283,34 +3233,6 @@ pub(crate) fn corner_glyph(handle: Handle, bounds: CropBounds, too_small: bool) 
             .h(px(arm))
             .bg(white),
     ]
-}
-
-/// A handle's transparent hit zone, carrying its cursor.
-pub(crate) fn handle_zone(
-    handle: Handle,
-    bounds: CropBounds,
-    drag_cursor: Option<CursorStyle>,
-) -> gpui::Div {
-    handle_zone_with_cursor(
-        handle,
-        bounds,
-        drag_cursor.unwrap_or(handle.direction.cursor()),
-    )
-}
-
-pub(crate) fn handle_zone_with_cursor(
-    handle: Handle,
-    bounds: CropBounds,
-    cursor: CursorStyle,
-) -> gpui::Div {
-    let rect = handle_rect(handle, bounds);
-    div()
-        .absolute()
-        .left(px((bounds.x + rect.x) as f32))
-        .top(px((bounds.y + rect.y) as f32))
-        .w(px(rect.width as f32))
-        .h(px(rect.height as f32))
-        .cursor(cursor)
 }
 
 fn editor_handle_rect(handle: Handle, bounds: CropBounds) -> LocalRect {
